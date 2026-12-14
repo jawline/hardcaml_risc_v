@@ -1,0 +1,43 @@
+(** The memory operation stage of the pipeline. Takes in a decoded instruction
+    and drives the load / store state machines, producing a Transaction that
+    expresses the result of the memory access (the loaded value or the error
+    condition) for the write back step. *)
+open! Core
+
+open Hardcaml
+open Hardcaml_memory_controller
+
+module Make
+    (Hart_config : Hart_config_intf.S)
+    (Memory : Memory_bus_intf.S)
+    (Registers : Registers_intf.S)
+    (Decoded_instruction : Decoded_instruction_intf.M(Registers).S)
+    (Transaction : Transaction_intf.S)
+  : sig
+  module I : sig
+    type 'a t =
+      { clock : 'a Clocking.t
+      ; valid : 'a
+      ; instruction : 'a Decoded_instruction.t
+      ; read_bus : 'a Memory.Read_bus.Dest.t
+      ; read_response : 'a Memory.Read_response.With_valid.t
+      ; write_bus : 'a Memory.Write_bus.Dest.t
+      ; write_response : 'a Memory.Write_response.With_valid.t
+      }
+    [@@deriving hardcaml]
+  end
+
+  module O : sig
+    type 'a t =
+      { valid : 'a
+      ; instruction : 'a Decoded_instruction.t
+      ; transaction : 'a Transaction.t
+      ; error : 'a
+      ; read_bus : 'a Memory.Read_bus.Source.t
+      ; write_bus : 'a Memory.Write_bus.Source.t
+      }
+    [@@deriving hardcaml]
+  end
+
+  val hierarchical : Scope.t -> Signal.t I.t -> Signal.t O.t
+end

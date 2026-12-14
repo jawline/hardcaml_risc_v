@@ -1,11 +1,11 @@
 (** An implementation of a one in flight pipeline for execution of Risc-V
     instructions. 
     
-    Upon an input valid signal and a set of registers, this unit well fetch,
-    decode, execute an instruction then write-back the result to the register
-    file over several cycles. If a second input enters the pipeline before the
-    first has been emitted the result is not well defined as this pipeline does
-    not currently detect hazards. *)
+    Upon an input valid signal and a set of registers, this unit will fetch,
+    decode, execute, perform any memory operation and then write-back the
+    result to the register file over several cycles. If a second input enters
+    the pipeline before the first has been emitted the result is not well
+    defined as this pipeline does not currently detect hazards. *)
 
 (* TODO: Relax the one in flight semantic and do hazard detection. *)
 open! Core

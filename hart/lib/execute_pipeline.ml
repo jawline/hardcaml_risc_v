@@ -4,6 +4,7 @@
 open! Core
 open Hardcaml
 open Hardcaml_memory_controller
+open Signal
 
 module Make
     (Hart_config : Hart_config_intf.S)
@@ -15,8 +16,10 @@ struct
   module Fetch = Fetch.Make (Hart_config) (Memory) (Registers)
   module Decode = Decode.Make (Hart_config) (Registers) (Decoded_instruction)
 
-  module Execute =
-    Execute.Make (Hart_config) (Memory) (Registers) (Decoded_instruction) (Transaction)
+  module Execute = Execute.Make (Hart_config) (Registers) (Decoded_instruction) (Transaction)
+
+  module Memory_op =
+    Memory_op.Make (Hart_config) (Memory) (Registers) (Decoded_instruction) (Transaction)
 
   module Write_back =
     Write_back.Make (Hart_config) (Memory) (Registers) (Decoded_instruction) (Transaction)
@@ -79,29 +82,55 @@ struct
         ; instruction = decode.instruction
         ; instret = i.instret
         ; ecall_transaction = i.ecall_transaction
+        }
+    in
+    let memory_op =
+      Memory_op.hierarchical
+        scope
+        { Memory_op.I.clock = i.clock
+        ; valid = decode.valid
+        ; instruction = decode.instruction
         ; read_bus = i.read_data
         ; read_response = i.read_data_response
         ; write_bus = i.write_data
         ; write_response = i.write_data_response
         }
     in
+    (* Each instruction is handled by either the execute stage or the memory
+       operation stage, but not both. The valid / instruction / transaction
+       outputs of each stage are mutually exclusive and consistent with each
+       other, so we select the write back inputs based on which stage the
+       instruction belongs to. *)
+    let valid = execute.valid |: memory_op.valid in
+    let transaction =
+      Transaction.Of_signal.onehot_select
+        [ { With_valid.valid = execute.valid; value = execute.transaction }
+        ; { With_valid.valid = memory_op.valid; value = memory_op.transaction }
+        ]
+    in
+    let instruction =
+      Decoded_instruction.Of_signal.onehot_select
+        [ { With_valid.valid = execute.valid; value = execute.instruction }
+        ; { With_valid.valid = memory_op.valid; value = memory_op.instruction }
+        ]
+    in
     let write_back =
       Write_back.hierarchical
         scope
         { Write_back.I.clock = i.clock
-        ; valid = execute.valid
+        ; valid
         ; registers = i.registers
-        ; instruction = execute.instruction
-        ; transaction = execute.transaction
+        ; instruction
+        ; transaction
         }
     in
     { O.valid = write_back.valid
     ; registers = write_back.registers
     ; read_instruction = fetch.read_bus
-    ; read_data = execute.read_bus
-    ; write_data = execute.write_bus
+    ; read_data = memory_op.read_bus
+    ; write_data = memory_op.write_bus
     ; is_ecall = execute.is_ecall
-    ; fault = execute.error
+    ; fault = execute.error |: memory_op.error
     }
   ;;
 

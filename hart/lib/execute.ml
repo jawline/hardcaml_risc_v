@@ -1,11 +1,9 @@
 open! Core
 open Hardcaml
-open Hardcaml_memory_controller
 open Signal
 
 module Make
     (Hart_config : Hart_config_intf.S)
-    (Memory : Memory_bus_intf.S)
     (Registers : Registers_intf.S)
     (Decoded_instruction : Decoded_instruction_intf.M(Registers).S)
     (Transaction : Transaction_intf.S) =
@@ -14,8 +12,6 @@ struct
   module Op = Op.Make (Hart_config)
   module Op_with_mul = Op_with_mul.Make (Hart_config)
   module Branch = Branch.Make (Hart_config)
-  module Load = Load.Make (Hart_config) (Memory)
-  module Store = Store.Make (Hart_config) (Memory)
 
   let register_width = Register_width.bits Hart_config.register_width
   let instruction_size_in_bytes = 4
@@ -27,10 +23,6 @@ struct
       ; valid : 'a [@rtlname "input_valid"]
       ; instruction : 'a Decoded_instruction.t
       ; ecall_transaction : 'a Transaction.With_valid.t
-      ; write_bus : 'a Memory.Write_bus.Dest.t
-      ; read_bus : 'a Memory.Read_bus.Dest.t
-      ; write_response : 'a Memory.Write_response.With_valid.t
-      ; read_response : 'a Memory.Read_response.With_valid.t
       ; instret : 'a
       }
     [@@deriving hardcaml ~rtlmangle:"$input_"]
@@ -42,8 +34,6 @@ struct
       ; instruction : 'a Decoded_instruction.t
       ; transaction : 'a Transaction.t
       ; is_ecall : 'a
-      ; write_bus : 'a Memory.Write_bus.Source.t
-      ; read_bus : 'a Memory.Read_bus.Source.t
       ; error : 'a
       }
     [@@deriving hardcaml ~rtlmangle:"$output_"]
@@ -54,8 +44,6 @@ struct
       type 'a t =
         { valid : 'a
         ; transaction : 'a Transaction.t
-        ; write_bus : 'a Memory.Write_bus.Source.t option
-        ; read_bus : 'a Memory.Read_bus.Source.t option
         }
       [@@deriving fields ~getters]
     end
@@ -105,8 +93,6 @@ struct
           valid, new_rd)
       in
       { Opcode_output.valid
-      ; read_bus = None
-      ; write_bus = None
       ; transaction =
           { Transaction.set_rd = vdd; new_rd; error = gnd; new_pc = next_instruction pc }
       }
@@ -127,8 +113,6 @@ struct
       { Opcode_output.valid =
           valid
           &: Decoded_opcode.valid decoded_instruction.opcode Assign_pc_sum_of_arguments
-      ; read_bus = None
-      ; write_bus = None
       ; transaction =
           { Transaction.set_rd = vdd
           ; new_rd = next_instruction decoded_instruction.pc
@@ -154,81 +138,8 @@ struct
       in
       { Opcode_output.valid =
           valid &: Decoded_opcode.valid decoded_instruction.opcode Branch
-      ; read_bus = None
-      ; write_bus = None
       ; transaction =
           { Transaction.set_rd = gnd; new_rd = zero register_width; error = gnd; new_pc }
-      }
-    ;;
-
-    (** The load table loads a value from [rs1] and places it in rd *)
-    let load_instruction
-          ~clock
-          ~valid
-          ~read_bus
-          ~read_response
-          (decoded_instruction : _ Decoded_instruction.t)
-          scope
-      =
-      let { Load.O.finished; new_rd; error; read_bus } =
-        Load.hierarchical
-          scope
-          { Load.I.clock
-          ; enable =
-              (* We need to guard the Load instruction since it's internal
-               state machine might try to load data and get stuck otherwise. *)
-              valid &: Decoded_opcode.valid decoded_instruction.opcode Load
-          ; op = decoded_instruction.load_onehot
-          ; address = decoded_instruction.argument_1 +: decoded_instruction.argument_3
-          ; read_bus
-          ; read_response
-          }
-      in
-      { Opcode_output.valid = finished
-      ; read_bus = Some read_bus
-      ; write_bus = None
-      ; transaction =
-          { Transaction.set_rd = vdd
-          ; new_rd
-          ; error
-          ; new_pc = next_instruction decoded_instruction.pc
-          }
-      }
-    ;;
-
-    (** The store table loads a value from [rs1] and writes it to address rd *)
-    let store_instruction
-          ~clock
-          ~valid
-          ~write_bus
-          ~write_response
-          (decoded_instruction : _ Decoded_instruction.t)
-          scope
-      =
-      let { Store.O.finished; error; write_bus } =
-        Store.hierarchical
-          scope
-          { Store.I.clock
-          ; enable =
-              (* We need to guard the Store instruction since it's internal
-               state machine might try to load data and get stuck otherwise. *)
-              valid &: Decoded_opcode.valid decoded_instruction.opcode Store
-          ; op = decoded_instruction.store_onehot
-          ; destination = decoded_instruction.argument_1 +: decoded_instruction.argument_3
-          ; value = decoded_instruction.argument_2
-          ; write_bus
-          ; write_response
-          }
-      in
-      { Opcode_output.valid = finished
-      ; transaction =
-          { Transaction.set_rd = gnd
-          ; new_rd = zero register_width
-          ; error
-          ; new_pc = next_instruction decoded_instruction.pc
-          }
-      ; read_bus = None
-      ; write_bus = Some write_bus
       }
     ;;
 
@@ -263,8 +174,6 @@ struct
       let ecall_valid = valid &: is_ecall in
       let csr_valid = csr.valid in
       { Opcode_output.valid = ecall_valid |: csr_valid
-      ; write_bus = None
-      ; read_bus = None
       ; transaction =
           Transaction.Of_signal.onehot_select
             [ { With_valid.valid = valid &: is_ecall; value = ecall_transaction.value }
@@ -290,10 +199,6 @@ struct
           ~instret
           ~decoded_instruction
           ~ecall_transaction
-          ~read_bus
-          ~read_response
-          ~write_bus
-          ~write_response
           scope
       =
       [ Table_entry.create
@@ -306,24 +211,6 @@ struct
           ~opcode:Decoded_opcode.Branch
           (branch_instruction ~valid decoded_instruction scope)
       ; Table_entry.create
-          ~opcode:Decoded_opcode.Load
-          (load_instruction
-             ~clock
-             ~valid
-             ~read_bus
-             ~read_response
-             decoded_instruction
-             scope)
-      ; Table_entry.create
-          ~opcode:Decoded_opcode.Store
-          (store_instruction
-             ~clock
-             ~valid
-             ~write_bus
-             ~write_response
-             decoded_instruction
-             scope)
-      ; Table_entry.create
           ~opcode:Decoded_opcode.System
           (system_instruction
              ~clock
@@ -335,32 +222,6 @@ struct
       ]
     ;;
 
-    let combine_read_bus (instruction_table : _ Table_entry.t list) =
-      let combine = Memory.Read_bus.Source.map2 ~f:( |: ) in
-      let gate (t : _ Memory.Read_bus.Source.t) =
-        Memory.Read_bus.Source.Of_signal.mux2
-          t.valid
-          t
-          (Memory.Read_bus.Source.Of_signal.zero ())
-      in
-      List.filter_map ~f:(fun t -> t.output.read_bus) instruction_table
-      |> List.map ~f:gate
-      |> List.fold ~init:(Memory.Read_bus.Source.Of_signal.zero ()) ~f:combine
-    ;;
-
-    let combine_write_bus (instruction_table : _ Table_entry.t list) =
-      let combine = Memory.Write_bus.Source.map2 ~f:( |: ) in
-      let gate (t : _ Memory.Write_bus.Source.t) =
-        Memory.Write_bus.Source.Of_signal.mux2
-          t.valid
-          t
-          (Memory.Write_bus.Source.Of_signal.zero ())
-      in
-      List.filter_map ~f:(fun t -> t.output.write_bus) instruction_table
-      |> List.map ~f:gate
-      |> List.fold ~init:(Memory.Write_bus.Source.Of_signal.zero ()) ~f:combine
-    ;;
-
     let create scope (i : _ I.t) =
       let instruction_table =
         instruction_table
@@ -368,10 +229,6 @@ struct
           ~valid:i.valid
           ~instret:i.instret
           ~decoded_instruction:i.instruction
-          ~read_bus:i.read_bus
-          ~read_response:i.read_response
-          ~write_bus:i.write_bus
-          ~write_response:i.write_response
           ~ecall_transaction:i.ecall_transaction
           scope
       in
@@ -396,8 +253,6 @@ struct
           i.valid
           &: Decoded_opcode.valid i.instruction.opcode System
           &: i.instruction.is_ecall
-      ; read_bus = combine_read_bus instruction_table
-      ; write_bus = combine_write_bus instruction_table
       }
     ;;
 
@@ -423,8 +278,6 @@ struct
           o.transaction
     ; error = maybe_register ~f:(reg reg_spec_with_clear) o.error
     ; is_ecall = o.is_ecall
-    ; read_bus = o.read_bus
-    ; write_bus = o.write_bus
     }
   ;;
 

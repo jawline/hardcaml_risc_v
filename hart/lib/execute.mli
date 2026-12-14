@@ -5,11 +5,9 @@
 open! Core
 
 open Hardcaml
-open Hardcaml_memory_controller
 
 module Make
     (Hart_config : Hart_config_intf.S)
-    (Memory : Memory_bus_intf.S)
     (Registers : Registers_intf.S)
     (Decoded_instruction : Decoded_instruction_intf.M(Registers).S)
     (Transaction : Transaction_intf.S) : sig
@@ -19,10 +17,6 @@ module Make
       ; valid : 'a
       ; instruction : 'a Decoded_instruction.t
       ; ecall_transaction : 'a Transaction.With_valid.t
-      ; write_bus : 'a Memory.Write_bus.Dest.t
-      ; read_bus : 'a Memory.Read_bus.Dest.t
-      ; write_response : 'a Memory.Write_response.With_valid.t
-      ; read_response : 'a Memory.Read_response.With_valid.t
       ; instret : 'a
       }
     [@@deriving hardcaml]
@@ -34,8 +28,6 @@ module Make
       ; instruction : 'a Decoded_instruction.t
       ; transaction : 'a Transaction.t
       ; is_ecall : 'a
-      ; write_bus : 'a Memory.Write_bus.Source.t
-      ; read_bus : 'a Memory.Read_bus.Source.t
       ; error : 'a
       }
     [@@deriving hardcaml]
