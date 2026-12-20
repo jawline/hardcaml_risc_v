@@ -19,8 +19,13 @@ struct
       (Transaction)
 
   module Write_back =
-    Write_back.Make (Hart_config) (Memory) (Registers) (Decoded_instruction) (Transaction)
+    Write_back_with_pushback.Make (Hart_config) (Memory) (Registers) (Decoded_instruction)
+      (Transaction)
 
+  module Decode =
+    Decode_with_pushback.Make (Hart_config) (Registers) (Decoded_instruction)
+
+  module Hazard_detector = Hazard_detector.Make (Registers) (Decoded_instruction)
   module Fetch = Fetch.Make (Hart_config) (Memory) (Registers)
 
   module I = struct
@@ -105,84 +110,51 @@ struct
   let create scope (i : _ I.t) =
     let register_width = Register_width.bits Hart_config.register_width in
     (* Control feedback from write back to fetch and the stages. No separate
-       flush signal is needed: write back reports PC mispredictions. *)
-    let%hw mispredict = wire 1 in
-    let%hw redirect_pc = wire register_width in
-    let%hw pipeline_clear = i.clock.clear |: mispredict in
-    (* The stage payload registers are deliberately unreset to avoid routing
-       clear to every data bit.  Mask the architectural register feedback to
-       zero after an external clear until the first instruction commits so the
-       register file still restarts from the cleared state. *)
-    let%hw reset_view = wire 1 in
-    let zero_registers = Registers.For_writeback.Of_signal.zero () in
-    let registers_for_pipeline =
-      Registers.For_writeback.Of_signal.mux2 reset_view zero_registers i.registers
-    in
-    (* ------------------------------------------------------------------
-       Free running fetch with a +4 predicted PC and an instruction FIFO.
-       ------------------------------------------------------------------ *)
-    let%hw fifo_rd = wire 1 in
+       flush signal is needed: write back reports when a committed instruction
+       deviated from the predicted PC + 4 flow. *)
+    let%hw branched = wire 1 in
+    let%hw branched_new_pc = wire register_width in
+    let%hw pipeline_clear = i.clock.clear |: branched in
+    (* Fetch will try to maintain one instruction per clock (with pushback)
+       with an assumed PC of PC + 4. On branch the entire pipeline is flushed.
+       *)
+    let%hw fetch_rd = wire 1 in
     let fetch =
       Fetch.hierarchical
         scope
         { Fetch.I.clock = i.clock
         ; clear = pipeline_clear
-        ; redirect_pc
-        ; rd = fifo_rd
+        ; redirect_pc = branched_new_pc
+        ; rd = fetch_rd
         ; read_bus = i.read_instruction
         ; read_response = i.read_instruction_response
         }
     in
     let read_instruction = fetch.read_bus in
     let%hw queue_empty = fetch.empty in
-    (* ------------------------------------------------------------------
-       Decode. The queue head is decoded combinationally from the committed
-       register file and enters EX when EX is ready and no older in-flight
-       instruction writes one of its source registers.
-       ------------------------------------------------------------------ *)
-    let%hw head_pc = fetch.pc in
     let%hw head_instruction = fetch.instruction in
-    let decoded_head =
-      Decoded_instruction.of_instruction
-        head_instruction
-        (Registers.For_writeback.to_registers { registers_for_pipeline with pc = head_pc })
-        scope
-    in
-    let writes_rd (instr : _ Decoded_instruction.t) =
-      let op = instr.opcode in
-      Decoded_opcode.valid op ALU
-      |: Decoded_opcode.valid op Assign_pc_sum_of_arguments
-      |: Decoded_opcode.valid op Load
-      |: (Decoded_opcode.valid op System &: (instr.is_csr |: instr.is_ecall))
-    in
-    (* Track the writer metadata for every instruction occupying a pipeline
-       stage.  A multi-cycle instruction (load/store/CSR/mul/ecall) is busy in
-       its stage before its [output.valid] asserts, so hazard detection cannot
-       look only at stage outputs.  The tracker occupies a stage from input
-       acceptance until the stage output is consumed. *)
-    let make_writer_tracker ~accept ~finish ~writes ~rd =
-      let valid =
-        reg_fb
-          ~width:1
-          (Clocking.to_spec (Clocking.add_clear i.clock pipeline_clear))
-          ~f:(fun v -> mux2 accept vdd (mux2 finish gnd v))
-      in
-      let spec_no_clear = Clocking.to_spec_no_clear i.clock in
-      let writes = reg ~enable:accept spec_no_clear writes in
-      let rd = reg ~enable:accept spec_no_clear rd in
-      valid, rd, writes
-    in
-    let hazard_with_head ~(valid : Signal.t) ~(writes : Signal.t) ~(rd : Signal.t) =
-      let rs1_match = decoded_head.uses_rs1 &: (decoded_head.rs1_index ==: rd) in
-      let rs2_match = decoded_head.uses_rs2 &: (decoded_head.rs2_index ==: rd) in
-      valid &: writes &: (rd <>:. 0) &: (rs1_match |: rs2_match)
-    in
-    (* ------------------------------------------------------------------
-       Execute stage.
-       ------------------------------------------------------------------ *)
-    let%hw decode_valid = wire 1 in
-    let%hw mem_ready = wire 1 in
+    (* Decode *)
+    let%hw decode_input_valid = wire 1 in
+    let%hw execute_ready = wire 1 in
     let stage_clock = Clocking.add_clear i.clock pipeline_clear in
+    let decode =
+      Decode.hierarchical
+        scope
+        { Decode.I.clock = stage_clock
+        ; next_ready = execute_ready
+        ; input =
+            { Decode.Implementation.I.clock = stage_clock
+            ; valid = decode_input_valid
+            ; registers = { i.registers with pc = fetch.pc }
+            ; instruction = fetch.instruction
+            }
+        }
+    in
+    let%hw decode_valid = Decode.output_valid decode.output in
+    let decoded_head = decode.raw_output.instruction.value in
+    let decoded_output = decode.output.instruction.value in
+    (* Execute *)
+    let%hw mem_ready = wire 1 in
     let execute =
       Execute.hierarchical
         scope
@@ -190,14 +162,13 @@ struct
         ; next_ready = mem_ready
         ; input =
             { Execute.Implementation.I.clock = stage_clock
-            ; instruction = { With_valid.valid = decode_valid; value = decoded_head }
+            ; instruction = { With_valid.valid = decode_valid; value = decoded_output }
             }
         }
     in
+    execute_ready <-- execute.ready;
     let%hw execute_valid = Execute.output_valid execute.output in
-    (* ------------------------------------------------------------------
-       Memory stage.
-       ------------------------------------------------------------------ *)
+    (* Memory *)
     let%hw wb_ready = wire 1 in
     let memory_op =
       Memory_op.hierarchical
@@ -212,8 +183,8 @@ struct
                 }
             ; transaction = execute.output.transaction
             ; error = execute.output.error
-            ; mispredict
-            ; redirect_pc
+            ; branched
+            ; branched_new_pc
             ; instret = i.instret
             ; read_bus = i.read_data
             ; read_response = i.read_data_response
@@ -224,17 +195,15 @@ struct
     in
     mem_ready <-- memory_op.ready;
     let%hw memory_valid = Memory_op.output_valid memory_op.output in
-    (* ------------------------------------------------------------------
-       Write back stage.
-       ------------------------------------------------------------------ *)
+    (* Write back *)
     let write_back =
       Write_back.hierarchical
         scope
         { Write_back.I.clock = stage_clock
         ; next_ready = vdd
         ; input =
-            { Write_back.Implementation.I.clock = i.clock
-            ; registers = registers_for_pipeline
+            { Write_back.Implementation.I.clock = stage_clock
+            ; registers = i.registers
             ; instruction =
                 { With_valid.valid = memory_valid
                 ; value = memory_op.output.instruction.value
@@ -242,72 +211,49 @@ struct
             ; transaction = memory_op.output.transaction
             ; error = memory_op.output.error
             ; ecall_transaction = i.ecall_transaction
+            ; system_clear = i.clock.clear
             }
         }
     in
     wb_ready <-- write_back.ready;
-    let%hw commit_now = write_back.raw_output.committed in
-    reset_view
-    <-- reg
-          (Clocking.to_spec_no_clear i.clock)
-          (mux2 i.clock.clear vdd (mux2 commit_now gnd reset_view));
     let%hw write_back_valid = Write_back.output_valid write_back.output in
-    mispredict <-- (write_back_valid &: write_back.output.mispredict);
-    redirect_pc <-- write_back.output.redirect_pc;
+    branched <-- (~:(i.clock.clear) &: write_back_valid &: write_back.output.branched);
+    branched_new_pc <-- write_back.output.branched_new_pc;
     let%hw write_back_commit = write_back_valid in
-    (* Decode hazard detection against the valid writers in EX, MEM and WB. *)
-    let execute_writer =
-      make_writer_tracker
-        ~accept:(decode_valid &: execute.ready)
-        ~finish:(execute_valid &: mem_ready)
-        ~writes:(writes_rd decoded_head)
-        ~rd:decoded_head.rd
+    (* Decode hazard detection against all instructions currently in flight. *)
+    let%hw decode_accept = wire 1 in
+    let write_tracker =
+      Write_tracker.create
+        ~pipeline_length:4
+        { Write_tracker.I.clock = stage_clock
+        ; input =
+            { With_valid.valid = decode_accept
+            ; value = { rd = decoded_head.rd; will_set = decoded_head.will_set_rd }
+            }
+        ; retired = write_back_valid
+        }
     in
-    let memory_writer =
-      let instr = execute.output.instruction.value in
-      make_writer_tracker
-        ~accept:(execute_valid &: memory_op.ready)
-        ~finish:(memory_valid &: wb_ready)
-        ~writes:(writes_rd instr)
-        ~rd:instr.rd
+    let hazard_detector =
+      Hazard_detector.create
+        { Hazard_detector.I.decoded_head = decode.raw_output.instruction.value
+        ; hazards = write_tracker.hazards
+        }
     in
-    let write_back_writer =
-      let instr = memory_op.output.instruction.value in
-      make_writer_tracker
-        ~accept:(memory_valid &: write_back.ready)
-        ~finish:write_back_valid
-        ~writes:(writes_rd instr)
-        ~rd:instr.rd
-    in
-    let%hw raw_hazard =
-      let exec_valid, exec_rd, exec_writes = execute_writer in
-      let mem_valid, mem_rd, mem_writes = memory_writer in
-      let wb_valid, wb_rd, wb_writes = write_back_writer in
-      hazard_with_head ~valid:exec_valid ~writes:exec_writes ~rd:exec_rd
-      |: hazard_with_head ~valid:mem_valid ~writes:mem_writes ~rd:mem_rd
-      |: hazard_with_head ~valid:wb_valid ~writes:wb_writes ~rd:wb_rd
-    in
-    decode_valid <-- (~:queue_empty &: ~:raw_hazard);
-    fifo_rd <-- (decode_valid &: execute.ready &: ~:pipeline_clear);
-    (* ------------------------------------------------------------------
-       Statistics.
-       ------------------------------------------------------------------ *)
-    let%hw decode_stall_enable = ~:queue_empty &: raw_hazard &: ~:pipeline_clear in
+    decode_input_valid <-- (~:queue_empty &: ~:(hazard_detector.raw_hazard) &: ~:pipeline_clear);
+    decode_accept <-- (decode_input_valid &: decode.ready);
+    fetch_rd <-- decode_accept;
+    (* Statistics *)
     let statistics =
       Statistics.hierarchical
         scope
         { Statistics.I.clock = i.clock
         ; retire = memory_valid &: write_back.ready &: ~:pipeline_clear
-        ; pipeline_clear = mispredict
-        ; decode_stall = decode_stall_enable
+        ; pipeline_clear = branched
+        ; decode_stall = ~:queue_empty &: hazard_detector.raw_hazard &: ~:pipeline_clear
         }
     in
     { O.valid = write_back_commit
-    ; registers =
-        Registers.For_writeback.Of_signal.mux2
-          reset_view
-          zero_registers
-          write_back.output.registers
+    ; registers = write_back.output.registers.value
     ; is_ecall = write_back.raw_output.is_ecall
     ; fault = write_back.output.fault
     ; read_instruction

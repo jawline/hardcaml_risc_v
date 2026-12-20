@@ -172,6 +172,9 @@ struct
     { o with instruction = { With_valid.valid; value = o.instruction.value } }
   ;;
 
+  let output_clear (i : _ I.t) = i.clock.clear
+  let output_reg_enable (_ : _ O.t) = vdd
+
   let create scope ({ I.clock; instruction } : _ I.t) =
     let input_valid = instruction.valid in
     let input_instruction = instruction.value in

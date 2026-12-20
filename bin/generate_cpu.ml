@@ -165,9 +165,6 @@ struct
     end
 
     let clock_domain = C.hart_clock
-    let register_fetch_output = true
-    let register_decode_output = true
-    let register_execute_output = true
   end
 
   module Memory_config = struct

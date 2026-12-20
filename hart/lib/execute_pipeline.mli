@@ -8,8 +8,8 @@
 
     Without operand forwarding, Decode stalls and bubbles younger stages while
     an in-flight instruction in EX, MEM or WB writes a source register.
-    Control flow is resolved at write back: a mispredicted next PC clears the
-    pipeline using the pipeline clear signal and redirects fetch. Store/CSR
+    Control flow is resolved at write back: a committed branch to a PC other
+    than PC + 4 clears the pipeline and redirects fetch. Store/CSR
     side effects in MEM are gated on the previous MEM transaction's new_pc
     matching the current instruction's PC. Ecall handling happens at write back:
     the external ecall transaction is selected at commit. *)

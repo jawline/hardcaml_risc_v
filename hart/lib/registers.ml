@@ -30,14 +30,19 @@ module Make (Hart_config : Hart_config_intf.S) = struct
   module For_writeback = struct
     type nonrec 'a registers = 'a t
 
-    type 'a t =
-      { pc : 'a [@bits register_width]
-      ; general : 'a list
-            [@bits register_width]
-            [@length Hart_config.num_registers - 1]
-            [@rtlprefix "general$"]
-      }
-    [@@deriving hardcaml]
+    module T = struct
+      type 'a t =
+        { pc : 'a [@bits register_width]
+        ; general : 'a list
+              [@bits register_width]
+              [@length Hart_config.num_registers - 1]
+              [@rtlprefix "general$"]
+        }
+      [@@deriving hardcaml]
+    end
+
+    include T
+    module With_valid = With_valid.Wrap.Make (T)
 
     let to_registers (t : _ t) : _ registers =
       { pc = t.pc; general = zero register_width :: t.general }

@@ -27,8 +27,8 @@ struct
       ; instruction : 'a Decoded_instruction.With_valid.t
       ; transaction : 'a Transaction.t
       ; error : 'a
-      ; mispredict : 'a
-      ; redirect_pc : 'a [@bits register_width]
+      ; branched : 'a
+      ; branched_new_pc : 'a [@bits register_width]
       ; instret : 'a
       ; read_bus : 'a Memory.Read_bus.Dest.t
       ; read_response : 'a Memory.Read_response.With_valid.t
@@ -60,6 +60,9 @@ struct
   let map_output_valid (o : _ O.t) ~valid =
     { o with instruction = { With_valid.valid; value = o.instruction.value } }
   ;;
+
+  let output_clear (i : _ I.t) = i.clock.clear
+  let output_reg_enable (_ : _ O.t) = vdd
 
   let create scope (i : _ I.t) =
     let valid = i.instruction.valid in
@@ -106,17 +109,17 @@ struct
     in
     let%hw current_error = mux2 needs_op logic.error error in
     let%hw effective_new_pc = mux2 needs_op (instruction.pc +:. 4) transaction.new_pc in
-    (* [last_mem_new_pc] must survive a pipeline clear: on a mispredict it is
-       loaded with the redirect target so side effects for the new path are
-       allowed.  The stage clock carries [pipeline_clear] as its clear, so use
-       a no-clear register here and reset explicitly only on the external
-       system clear (when [mispredict] is low). *)
-    let%hw system_clear = i.clock.clear &: ~:(i.mispredict) in
+    (* [last_mem_new_pc] must survive a pipeline clear: on a branched
+       instruction it is loaded with the branched target so side effects for
+       the new path are allowed.  The stage clock carries [pipeline_clear] as
+       its clear, so use a no-clear register here and reset explicitly only on
+       the external system clear (when [branched] is low). *)
+    let%hw system_clear = i.clock.clear &: ~:(i.branched) in
     let%hw last_mem_new_pc_next =
       mux2
         system_clear
         (zero register_width)
-        (mux2 i.mispredict i.redirect_pc (mux2 valid effective_new_pc last_mem_new_pc))
+        (mux2 i.branched i.branched_new_pc (mux2 valid effective_new_pc last_mem_new_pc))
     in
     last_mem_new_pc <-- reg (Clocking.to_spec_no_clear i.clock) last_mem_new_pc_next;
     let output_valid = mux2 needs_op logic.valid valid in

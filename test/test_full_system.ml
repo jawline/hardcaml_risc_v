@@ -1013,9 +1013,6 @@ module Cpu_with_no_io_controller =
       let register_width = Register_width.B32
       let num_registers = 32
       let clock_domain = clock_domain_cpu
-      let register_fetch_output = true
-      let register_decode_output = true
-      let register_execute_output = true
 
       module Extensions = struct
         let zmul = true
@@ -1138,9 +1135,6 @@ module Cpu_with_dma_memory =
       let register_width = Register_width.B32
       let num_registers = 32
       let clock_domain = clock_domain_cpu
-      let register_fetch_output = true
-      let register_decode_output = true
-      let register_execute_output = true
 
       module Extensions = struct
         let zmul = true
@@ -1382,7 +1376,7 @@ module With_dma_ram = struct
     [%expect
       {|
       ("PC: " 24 REG:
-       (0 26 14500000 1 33 17500000 4 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+       (0 27 15000000 1 34 18000000 4 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
         0 0))
       |}]
   ;;

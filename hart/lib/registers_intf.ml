@@ -25,6 +25,8 @@ module type S = sig
       }
     [@@deriving hardcaml]
 
+    module With_valid : With_valid.Wrap.S with type 'a value := 'a t
+
     val to_registers : Signal.t t -> Signal.t registers
     val of_registers : 'a registers -> 'a t
   end

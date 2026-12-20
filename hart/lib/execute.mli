@@ -31,5 +31,7 @@ module Make
   val map_input_valid : Signal.t I.t -> valid:Signal.t -> Signal.t I.t
   val output_valid : Signal.t O.t -> Signal.t
   val map_output_valid : Signal.t O.t -> valid:Signal.t -> Signal.t O.t
+  val output_clear : Signal.t I.t -> Signal.t
+  val output_reg_enable : Signal.t O.t -> Signal.t
   val hierarchical : Scope.t -> Signal.t I.t -> Signal.t O.t
 end

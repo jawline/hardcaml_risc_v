@@ -283,7 +283,7 @@ let%expect_test "execute pipeline statistics" =
     ~expected_pc:16
     ~expected_registers:[ 0, 0; 1, 5; 2, 5; 3, 5; 4, 5; 5, 0 ]
     ~expected_clears:0
-    ~expected_stalls:9;
+    ~expected_stalls:12;
   run_program
     ~name:"branch"
     ~insns:
@@ -298,7 +298,7 @@ let%expect_test "execute pipeline statistics" =
     ~expected_pc:24
     ~expected_registers:[ 0, 0; 1, 7; 2, 20; 3, 0; 4, 30; 5, 0 ]
     ~expected_clears:1
-    ~expected_stalls:3;
+    ~expected_stalls:4;
   run_program
     ~name:"loop with dependency"
     ~insns:
@@ -314,12 +314,12 @@ let%expect_test "execute pipeline statistics" =
     ~expected_pc:28
     ~expected_registers:[ 0, 0; 1, 6; 2, 0; 3, 6; 4, 6; 5, 0 ]
     ~expected_clears:2
-    ~expected_stalls:20;
+    ~expected_stalls:27;
   [%expect
     {|
-    fully predictable: clocks=9 retires=5 retires_per_clock=0.556 pipeline_clears=0 decode_stalls=0 pc=20
-    dependency stall: clocks=17 retires=4 retires_per_clock=0.235 pipeline_clears=0 decode_stalls=9 pc=16
-    branch: clocks=17 retires=5 retires_per_clock=0.294 pipeline_clears=1 decode_stalls=3 pc=24
-    loop with dependency: clocks=49 retires=15 retires_per_clock=0.306 pipeline_clears=2 decode_stalls=20 pc=28
+    fully predictable: clocks=10 retires=5 retires_per_clock=0.500 pipeline_clears=0 decode_stalls=0 pc=20
+    dependency stall: clocks=21 retires=4 retires_per_clock=0.190 pipeline_clears=0 decode_stalls=12 pc=16
+    branch: clocks=20 retires=5 retires_per_clock=0.250 pipeline_clears=1 decode_stalls=4 pc=24
+    loop with dependency: clocks=59 retires=15 retires_per_clock=0.254 pipeline_clears=2 decode_stalls=27 pc=28
     |}]
 ;;

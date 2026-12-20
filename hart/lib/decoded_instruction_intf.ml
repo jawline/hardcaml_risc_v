@@ -14,6 +14,7 @@ module M (Registers : Registers_intf.S) = struct
       ; argument_3 : 'a [@bits register_width]
         (** [argument_3] is the third argument to the opcode if appropriate. It is decoded from the current registers and the instruction and is opcode specific. *)
       ; rd : 'a [@bits 5]
+      ; will_set_rd : 'a
       ; rs1_index : 'a [@bits 5]
         (** Register index of the first source operand (rs1). Used for hazard detection. *)
       ; rs2_index : 'a [@bits 5]

@@ -184,6 +184,7 @@ module Make (Hart_config : Hart_config_intf.S) (Registers : Registers_intf.S) = 
       ; argument_3 : 'a [@bits register_width]
       ; rd : 'a [@bits 5]
         (** Rd just points to the rd slot rather than containing the register *)
+      ; will_set_rd : 'a (** Whether the instruction writes its rd register. *)
       ; rs1_index : 'a [@bits 5]
         (** Register index of the first source operand (rs1). Used for hazard detection. *)
       ; rs2_index : 'a [@bits 5]
@@ -285,6 +286,16 @@ module Make (Hart_config : Hart_config_intf.S) (Registers : Registers_intf.S) = 
       in
       let%hw uses_rs1 = uses_rs1 opcodes in
       let%hw uses_rs2 = uses_rs2 opcodes in
+      let%hw will_set_rd =
+        opcodes.is_op
+        |: opcodes.is_op_imm
+        |: opcodes.is_lui
+        |: opcodes.is_auipc
+        |: opcodes.is_jal
+        |: opcodes.is_jalr
+        |: opcodes.is_load
+        |: (opcodes.is_system &: (opcodes.is_csr |: opcodes.is_ecall))
+      in
       let branch_onehot =
         let test_funct3 op = funct3 ==:. Funct3.Branch.to_int op in
         Funct3.Branch.Onehot.construct_onehot ~f:test_funct3
@@ -309,6 +320,7 @@ module Make (Hart_config : Hart_config_intf.S) (Registers : Registers_intf.S) = 
             (opcodes.is_system &: opcodes.is_ecall)
             (of_unsigned_int ~width:5 5)
             rd_index
+      ; will_set_rd
       ; rs1_index = Instruction_parts.rs1 instruction
       ; rs2_index = Instruction_parts.rs2 instruction
       ; uses_rs1
