@@ -42,19 +42,15 @@ let create ~pipeline_length (i : _ I.t) =
     mux2 (pointer ==:. pipeline_length - 1) (zero pointer_width) (pointer +:. 1)
   in
   let head =
-    reg_fb ~enable:i.retired ~width:pointer_width spec ~f:(fun head ->
-      (incr head) )
+    reg_fb ~enable:i.retired ~width:pointer_width spec ~f:(fun head -> incr head)
   in
   let tail =
-    reg_fb ~enable:i.input.valid ~width:pointer_width spec ~f:(fun tail ->
-      (incr tail) )
+    reg_fb ~enable:i.input.valid ~width:pointer_width spec ~f:(fun tail -> incr tail)
   in
   let input_slot : Signal.t Entry.With_valid.t =
     { With_valid.valid = vdd; value = i.input.value }
   in
-  let invalid : Signal.t Entry.With_valid.t = Entry.With_valid.Of_signal.zero ()
-    
-  in
+  let invalid : Signal.t Entry.With_valid.t = Entry.With_valid.Of_signal.zero () in
   let slots =
     List.init pipeline_length ~f:(fun index ->
       let write_here = i.input.valid &: (tail ==:. index) in
@@ -66,8 +62,6 @@ let create ~pipeline_length (i : _ I.t) =
   in
   { O.hazards =
       List.map slots ~f:(fun slot ->
-        { Entry.rd = (value slot).rd
-        ; will_set = (value slot).will_set &: valid slot
-        })
+        { Entry.rd = (value slot).rd; will_set = (value slot).will_set &: valid slot })
   }
 ;;
