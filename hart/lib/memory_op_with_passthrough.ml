@@ -35,7 +35,7 @@ struct
       ; write_bus : 'a Memory.Write_bus.Dest.t
       ; write_response : 'a Memory.Write_response.With_valid.t
       }
-    [@@deriving hardcaml ~rtlmangle:"$"]
+    [@@deriving hardcaml ~rtlmangle:"$" ~rtlprefix:"input$"]
   end
 
   module O = struct
@@ -46,7 +46,7 @@ struct
       ; read_bus : 'a Memory.Read_bus.Source.t
       ; write_bus : 'a Memory.Write_bus.Source.t
       }
-    [@@deriving hardcaml ~rtlmangle:"$"]
+    [@@deriving hardcaml ~rtlmangle:"$" ~rtlprefix:"output$"]
   end
 
   let input_valid (i : _ I.t) = i.instruction.valid

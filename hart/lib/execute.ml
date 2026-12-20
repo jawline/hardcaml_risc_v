@@ -21,7 +21,7 @@ struct
       { clock : 'a Clocking.t
       ; instruction : 'a Decoded_instruction.With_valid.t
       }
-    [@@deriving hardcaml]
+    [@@deriving hardcaml ~rtlmangle:"$" ~rtlprefix:"input$"]
   end
 
   module O = struct
@@ -30,7 +30,7 @@ struct
       ; transaction : 'a Transaction.t
       ; error : 'a
       }
-    [@@deriving hardcaml]
+    [@@deriving hardcaml ~rtlmangle:"$" ~rtlprefix:"output$"]
   end
 
   module Opcode_output = struct
