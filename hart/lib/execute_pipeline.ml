@@ -166,7 +166,16 @@ struct
     execute_ready <-- execute.ready;
     (* Memory *)
     let%hw wb_ready = wire 1 in
-    let%hw side_effect_allowed = wire 1 in
+    let%hw side_effect_allowed = 
+            reg
+          ~clear_to:vdd
+          ~initialize_to:Bits.vdd
+          ~enable:(Execute.output_valid execute.output
+               &: mem_ready)
+          (Clocking.to_spec stage_clock)
+            ~:(execute.output.transaction.branch)
+              
+            in
     let memory_op =
       Memory_op.hierarchical
         scope
@@ -190,18 +199,6 @@ struct
         }
     in
     mem_ready <-- memory_op.ready;
-    side_effect_allowed
-    <-- reg_fb
-          ~width:1
-          ~clear_to:vdd
-          (Clocking.to_spec stage_clock)
-          ~f:(fun allowed ->
-            mux2
-              (Execute.output_valid execute.output
-               &: memory_op.ready
-               &: execute.output.transaction.branch)
-              gnd
-              allowed);
     let%hw memory_valid = Memory_op.output_valid memory_op.output in
     (* Write back *)
     let write_back =
