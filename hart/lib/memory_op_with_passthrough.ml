@@ -19,16 +19,13 @@ struct
   module Memory_op =
     Memory_op.Make (Hart_config) (Memory) (Registers) (Decoded_instruction) (Transaction)
 
-  let register_width = Register_width.bits Hart_config.register_width
-
   module I = struct
     type 'a t =
       { clock : 'a Clocking.t
       ; instruction : 'a Decoded_instruction.With_valid.t
       ; transaction : 'a Transaction.t
       ; error : 'a
-      ; branched : 'a
-      ; branched_new_pc : 'a [@bits register_width]
+      ; side_effect_allowed : 'a
       ; instret : 'a
       ; read_bus : 'a Memory.Read_bus.Dest.t
       ; read_response : 'a Memory.Read_response.With_valid.t
@@ -83,7 +80,6 @@ struct
         i.transaction
         (Transaction.Of_signal.reg ~enable:valid spec_no_clear i.transaction)
     in
-    let%hw last_mem_new_pc = wire register_width in
     let%hw needs_op =
       Decoded_opcode.valid instruction.opcode Load
       |: Decoded_opcode.valid instruction.opcode Store
@@ -95,9 +91,7 @@ struct
         { Memory_op.I.clock = i.clock
         ; instruction =
             { With_valid.valid =
-                valid
-                &: needs_op
-                &: (last_mem_new_pc ==: instruction.pc)
+                valid &: needs_op &: i.side_effect_allowed
             ; value = instruction
             }
         ; instret = i.instret
@@ -107,24 +101,6 @@ struct
         ; write_response = i.write_response
         }
     in
-    (* [last_mem_new_pc] must survive a pipeline clear: on a branched
-       instruction it is loaded with the branched target so side effects for
-       the new path are allowed.  The stage clock carries [pipeline_clear] as
-       its clear, so use a no-clear register here and reset explicitly only on
-       the external system clear (when [branched] is low). *)
-    last_mem_new_pc
-    <-- reg
-          spec_no_clear
-          (mux2
-             (i.clock.clear &: ~:(i.branched))
-             (zero register_width)
-             (mux2
-                i.branched
-                i.branched_new_pc
-                (mux2
-                   valid
-                   (mux2 needs_op (instruction.pc +:. 4) transaction.new_pc)
-                   last_mem_new_pc)));
     { O.instruction =
         { With_valid.valid = mux2 needs_op logic.valid valid
         ; value = instruction

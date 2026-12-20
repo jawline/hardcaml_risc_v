@@ -111,9 +111,8 @@ struct
     (* Control feedback from write back to fetch and the stages. No separate
        flush signal is needed: write back reports when a committed instruction
        deviated from the predicted PC + 4 flow. *)
-    let%hw branched = wire 1 in
-    let%hw branched_new_pc = wire (Register_width.bits Hart_config.register_width) in
-    let%hw pipeline_clear = i.clock.clear |: branched in
+    let%hw branch = wire 1 in
+    let%hw pipeline_clear = i.clock.clear |: branch in
     (* Fetch will try to maintain one instruction per clock (with pushback)
        with an assumed PC of PC + 4. On branch the entire pipeline is flushed.
        *)
@@ -167,6 +166,7 @@ struct
     execute_ready <-- execute.ready;
     (* Memory *)
     let%hw wb_ready = wire 1 in
+    let%hw side_effect_allowed = wire 1 in
     let memory_op =
       Memory_op.hierarchical
         scope
@@ -180,8 +180,7 @@ struct
                 }
             ; transaction = execute.output.transaction
             ; error = execute.output.error
-            ; branched
-            ; branched_new_pc
+            ; side_effect_allowed
             ; instret = i.instret
             ; read_bus = i.read_data
             ; read_response = i.read_data_response
@@ -191,6 +190,18 @@ struct
         }
     in
     mem_ready <-- memory_op.ready;
+    side_effect_allowed
+    <-- reg_fb
+          ~width:1
+          ~clear_to:vdd
+          (Clocking.to_spec stage_clock)
+          ~f:(fun allowed ->
+            mux2
+              (Execute.output_valid execute.output
+               &: memory_op.ready
+               &: execute.output.transaction.branch)
+              gnd
+              allowed);
     let%hw memory_valid = Memory_op.output_valid memory_op.output in
     (* Write back *)
     let write_back =
@@ -214,8 +225,7 @@ struct
     in
     wb_ready <-- write_back.ready;
     let%hw write_back_valid = Write_back.output_valid write_back.output in
-    branched <-- (~:(i.clock.clear) &: write_back_valid &: write_back.output.branched);
-    branched_new_pc <-- write_back.output.branched_new_pc;
+    branch <-- (~:(i.clock.clear) &: write_back_valid &: write_back.output.branch);
     (* Decode hazard detection against all instructions currently in flight. *)
     let%hw decode_accept = wire 1 in
     let hazard_detector =
@@ -246,7 +256,7 @@ struct
         scope
         { Statistics.I.clock = i.clock
         ; retire = memory_valid &: write_back.ready &: ~:pipeline_clear
-        ; pipeline_clear = branched
+        ; pipeline_clear = branch
         ; decode_stall = ~:queue_empty &: hazard_detector.raw_hazard &: ~:pipeline_clear
         }
     in

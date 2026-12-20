@@ -285,6 +285,7 @@ struct
         { Transaction.set_rd = vdd
         ; new_rd = zero register_width
         ; new_pc = hart.registers.pc +:. 4
+        ; branch = gnd
         ; error = gnd
         }
     }
@@ -342,6 +343,7 @@ struct
               { Transaction.set_rd = vdd
               ; new_rd = uextend ~width:register_width (is_dma_write &: tx_ready)
               ; new_pc = next_pc
+              ; branch = gnd
               ; error = gnd
               }
           });

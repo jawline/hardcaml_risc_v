@@ -14,6 +14,7 @@ module Make (Hart_config : Hart_config_intf.S) (Memory : Memory_bus_intf.S) = st
         set_rd : 'a
       ; new_rd : 'a [@bits register_width]
       ; new_pc : 'a [@bits register_width]
+      ; branch : 'a
       ; error : 'a
       }
     [@@deriving hardcaml ~rtlmangle:"$"]
@@ -23,6 +24,7 @@ module Make (Hart_config : Hart_config_intf.S) (Memory : Memory_bus_intf.S) = st
       { set_rd = gnd
       ; new_rd = zero register_width
       ; new_pc = zero register_width
+      ; branch = gnd
       ; error = vdd
       }
     ;;

@@ -38,8 +38,8 @@ struct
       ; registers : 'a Registers.For_writeback.With_valid.t
       ; is_ecall : 'a
       ; fault : 'a
-      ; branched : 'a
-      ; branched_new_pc : 'a [@bits register_width]
+      ; branch : 'a
+      ; branch_new_pc : 'a [@bits register_width]
       }
     [@@deriving hardcaml ~rtlmangle:"$"]
   end
@@ -131,11 +131,8 @@ struct
     ; is_ecall = is_ecall &: ecall_transaction.valid
     ; fault =
         active &: mux2 valid i.error (reg ~enable:valid spec_no_clear i.error)
-    ; branched =
-        commit
-        &: ~:(i.system_clear)
-        &: (wb_transaction_effective.new_pc <>: wb_instr.pc +:. 4)
-    ; branched_new_pc = wb_transaction_effective.new_pc
+    ; branch = commit &: ~:(i.system_clear) &: wb_transaction_effective.branch
+    ; branch_new_pc = wb_transaction_effective.new_pc
     }
   ;;
 

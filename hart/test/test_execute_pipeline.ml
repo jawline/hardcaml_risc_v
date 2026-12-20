@@ -78,6 +78,7 @@ module Test_machine = struct
                 { Transaction.set_rd = gnd
                 ; new_rd = zero 32
                 ; new_pc = zero 32
+                ; branch = gnd
                 ; error = gnd
                 }
             }

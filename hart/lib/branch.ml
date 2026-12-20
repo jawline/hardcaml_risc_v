@@ -17,7 +17,10 @@ module Make (Hart_config : Hart_config_intf.S) = struct
   end
 
   module O = struct
-    type 'a t = { new_pc : 'a [@bits register_width] }
+    type 'a t =
+      { new_pc : 'a [@bits register_width]
+      ; branch : 'a
+      }
     [@@deriving hardcaml ~rtlmangle:"$"]
   end
 
@@ -31,17 +34,21 @@ module Make (Hart_config : Hart_config_intf.S) = struct
         }
       ]
     in
-    let all_options_with_valid =
-      List.concat
-        [ branch_when ~key:Beq ~f:( ==: )
-        ; branch_when ~key:Bne ~f:( <>: )
-        ; branch_when ~key:Blt ~f:( <+ )
-        ; branch_when ~key:Bge ~f:( >=+ )
-        ; branch_when ~key:Bltu ~f:( <: )
-        ; branch_when ~key:Bgeu ~f:( >=: )
-        ]
+    let conditions =
+      [ Funct3.Branch.Beq, ( ==: ); Funct3.Branch.Bne, ( <>: )
+      ; Funct3.Branch.Blt, ( <+ ); Funct3.Branch.Bge, ( >=+ )
+      ; Funct3.Branch.Bltu, ( <: ); Funct3.Branch.Bgeu, ( >=: )
+      ]
     in
-    { O.new_pc = onehot_select all_options_with_valid }
+    let all_options_with_valid =
+      List.concat_map conditions ~f:(fun (key, f) -> branch_when ~key ~f)
+    in
+    let branch =
+      List.map conditions ~f:(fun (key, f) ->
+        Funct3.Branch.Onehot.valid op key &: f lhs rhs)
+      |> List.reduce_exn ~f:( |: )
+    in
+    { O.new_pc = onehot_select all_options_with_valid; branch }
   ;;
 
   let hierarchical (scope : Scope.t) (input : Signal.t I.t) =

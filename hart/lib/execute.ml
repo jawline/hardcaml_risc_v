@@ -87,7 +87,12 @@ struct
     in
     { Opcode_output.valid
     ; transaction =
-        { Transaction.set_rd = vdd; new_rd; error = gnd; new_pc = next_instruction pc }
+        { Transaction.set_rd = vdd
+        ; new_rd
+        ; error = gnd
+        ; new_pc = next_instruction pc
+        ; branch = gnd
+        }
     }
   ;;
 
@@ -110,6 +115,7 @@ struct
                   (decoded_instruction.argument_1 +: decoded_instruction.argument_2)
               ; zero 1
               ]
+        ; branch = vdd
         ; error = gnd
         }
     }
@@ -119,22 +125,24 @@ struct
     either adds a b immediate to the PC or skips to the next instruction
     based on the result. *)
   let branch_instruction ~valid (decoded_instruction : _ Decoded_instruction.t) scope =
+    let { Branch.O.new_pc; branch } =
+      Branch.hierarchical
+        scope
+        { Branch.I.op = decoded_instruction.branch_onehot
+        ; lhs = decoded_instruction.argument_1
+        ; rhs = decoded_instruction.argument_2
+        ; branch_offset = decoded_instruction.argument_3
+        ; pc = decoded_instruction.pc
+        }
+    in
     { Opcode_output.valid =
         valid &: Decoded_opcode.valid decoded_instruction.opcode Branch
     ; transaction =
         { Transaction.set_rd = gnd
         ; new_rd = zero register_width
         ; error = gnd
-        ; new_pc =
-            (Branch.hierarchical
-               scope
-               { Branch.I.op = decoded_instruction.branch_onehot
-               ; lhs = decoded_instruction.argument_1
-               ; rhs = decoded_instruction.argument_2
-               ; branch_offset = decoded_instruction.argument_3
-               ; pc = decoded_instruction.pc
-               })
-              .new_pc
+        ; new_pc
+        ; branch
         }
     }
   ;;
@@ -224,6 +232,7 @@ struct
              { Transaction.set_rd = gnd
              ; new_rd = zero register_width
              ; new_pc = next_instruction decoded_instruction.pc
+             ; branch = gnd
              ; error = gnd
              }
          }

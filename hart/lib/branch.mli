@@ -14,7 +14,11 @@ module Make (Hart_config : Hart_config_intf.S) : sig
   end
 
   module O : sig
-    type 'a t = { new_pc : 'a [@bits register_width] } [@@deriving hardcaml]
+    type 'a t =
+      { new_pc : 'a [@bits register_width]
+      ; branch : 'a
+      }
+    [@@deriving hardcaml]
   end
 
   val hierarchical : Scope.t -> Signal.t I.t -> Signal.t O.t
