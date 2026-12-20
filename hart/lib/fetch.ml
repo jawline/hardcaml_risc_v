@@ -18,7 +18,7 @@ struct
     type 'a t =
       { clock : 'a Clocking.t
       ; clear : 'a
-      ; redirect_pc : 'a [@bits register_width]
+      ; registers : 'a Registers.For_writeback.t
       ; rd : 'a
       ; read_bus : 'a Memory.Read_bus.Dest.t
       ; read_response : 'a Memory.Read_response.With_valid.t
@@ -38,16 +38,19 @@ struct
 
   let create
         (scope : Scope.t)
-        ({ I.clock; clear; redirect_pc; rd; read_bus; read_response } : _ I.t)
+        ({ I.clock; clear; registers; rd; read_bus; read_response } : _ I.t)
     =
     let reg_spec_with_clear = Clocking.to_spec clock in
+    let reg_spec_no_clear = Clocking.to_spec_no_clear clock in
     let%hw fetch_pc = wire register_width in
+    let%hw recovering = wire 1 in
     let%hw response_valid = read_response.valid in
     let%hw request_accepted = wire 1 in
     let%hw request_pc_rd = wire 1 in
     let%hw queue_wr = wire 1 in
     (* PCs of accepted requests, in the order the memory controller will
        respond to them. *)
+    let%hw request_pc = mux2 recovering registers.pc fetch_pc in
     let request_pc_fifo =
       Fifo.create
         ~showahead:true
@@ -55,7 +58,7 @@ struct
         ~clear
         ~capacity:pending_queue_capacity
         ~wr:request_accepted
-        ~d:fetch_pc
+        ~d:request_pc
         ~rd:request_pc_rd
         ()
     in
@@ -113,12 +116,16 @@ struct
     in
     request_accepted <-- (request_valid &: read_bus.ready);
     let%hw fetch_pc_next =
-      mux2 clear redirect_pc (mux2 request_accepted (fetch_pc +:. 4) fetch_pc)
+      mux2 request_accepted (request_pc +:. 4) fetch_pc
     in
-    fetch_pc <-- reg reg_spec_with_clear fetch_pc_next;
+    fetch_pc <-- reg ~clear reg_spec_no_clear fetch_pc_next;
+    recovering
+    <-- reg
+          reg_spec_no_clear
+          (mux2 clear vdd (mux2 request_accepted gnd recovering));
     { O.read_bus =
         { Memory.Read_bus.Source.valid = request_valid
-        ; data = { address = (Memory.byte_address_to_memory_address fetch_pc).value }
+        ; data = { address = (Memory.byte_address_to_memory_address request_pc).value }
         }
     ; instruction = sel_bottom ~width:32 fetch_fifo.q
     ; pc = drop_bottom ~width:32 fetch_fifo.q

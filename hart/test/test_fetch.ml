@@ -20,7 +20,7 @@ module Test_machine = struct
     type 'a t =
       { clock : 'a
       ; clear : 'a
-      ; redirect_pc : 'a [@bits 32]
+      ; committed_pc : 'a [@bits 32]
       ; rd : 'a
       }
     [@@deriving hardcaml]
@@ -35,15 +35,18 @@ module Test_machine = struct
     [@@deriving hardcaml]
   end
 
-  let create (scope : Scope.t) ({ I.clock; clear; redirect_pc; rd } : _ I.t) =
+  let create (scope : Scope.t) ({ I.clock; clear; committed_pc; rd } : _ I.t) =
     let read_bus = Read_bus.Dest.Of_always.wire zero in
     let read_response = Read_response.With_valid.Of_always.wire zero in
+    let registers =
+      { (Registers.For_writeback.Of_signal.zero ()) with pc = committed_pc }
+    in
     let fetch =
       Fetch.hierarchical
         scope
         { Fetch.I.clock = { clock; clear }
         ; clear
-        ; redirect_pc
+        ; registers
         ; rd
         ; read_bus = Read_bus.Dest.Of_always.value read_bus
         ; read_response = Read_response.With_valid.Of_always.value read_response

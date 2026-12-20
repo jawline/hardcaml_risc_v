@@ -123,7 +123,7 @@ struct
         scope
         { Fetch.I.clock = i.clock
         ; clear = pipeline_clear
-        ; redirect_pc = branched_new_pc
+        ; registers = i.registers
         ; rd = fetch_rd
         ; read_bus = i.read_instruction
         ; read_response = i.read_instruction_response
