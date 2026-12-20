@@ -51,7 +51,6 @@ module Make (M : Module) = struct
 
   let create scope (i : _ I.t) =
     let valid_reg_spec = Clocking.to_spec i.clock in
-    let data_reg_spec = Clocking.to_spec_no_clear i.clock in
     let%hw out_valid = wire 1 in
     let%hw running = wire 1 in
     let%hw ready = ~:running &: (~:out_valid |: i.next_ready) in
@@ -59,22 +58,24 @@ module Make (M : Module) = struct
     let raw_output =
       M.hierarchical scope (M.map_input_valid ~valid:start_this_cycle i.input)
     in
-    let%hw inner_done = M.output_valid raw_output in
     let%hw active = start_this_cycle |: running in
-    let%hw captured = active &: inner_done in
-    let output_reg_enable = M.output_reg_enable raw_output in
-    let output_clear = M.output_clear i.input in
-    let output_registered =
-      M.O.Of_signal.reg
-        ~enable:(captured &: M.output_valid raw_output &: output_reg_enable)
-        ~clear:output_clear
-        data_reg_spec
-        raw_output
-    in
-    let output = M.map_output_valid ~valid:out_valid output_registered in
+    let%hw captured = active &: M.output_valid raw_output in
     out_valid <-- reg valid_reg_spec (captured |: (out_valid &: ~:(i.next_ready)));
     running <-- reg valid_reg_spec (~:captured &: active);
-    { O.ready; output; raw_output }
+    { O.ready
+    ; output =
+        M.map_output_valid
+          ~valid:out_valid
+          (M.O.Of_signal.reg
+             ~enable:
+               (captured
+                &: M.output_valid raw_output
+                &: M.output_reg_enable raw_output)
+             ~clear:(M.output_clear i.input)
+             (Clocking.to_spec_no_clear i.clock)
+             raw_output)
+    ; raw_output
+    }
   ;;
 
   let hierarchical (scope : Scope.t) (input : Signal.t I.t) =

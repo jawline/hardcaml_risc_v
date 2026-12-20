@@ -95,21 +95,21 @@ struct
   let assign_pc_sum_of_arguments
         ~valid
         (decoded_instruction : _ Decoded_instruction.t)
-        scope
+        _scope
     =
-    let new_pc =
-      let%hw arg1 = decoded_instruction.argument_1 in
-      let%hw arg2 = decoded_instruction.argument_2 in
-      arg1 +: arg2
-    in
-    let new_pc = concat_msb [ drop_bottom ~width:1 new_pc; zero 1 ] in
     { Opcode_output.valid =
         valid
         &: Decoded_opcode.valid decoded_instruction.opcode Assign_pc_sum_of_arguments
     ; transaction =
         { Transaction.set_rd = vdd
         ; new_rd = next_instruction decoded_instruction.pc
-        ; new_pc
+        ; new_pc =
+            concat_msb
+              [ drop_bottom
+                  ~width:1
+                  (decoded_instruction.argument_1 +: decoded_instruction.argument_2)
+              ; zero 1
+              ]
         ; error = gnd
         }
     }
@@ -119,20 +119,23 @@ struct
     either adds a b immediate to the PC or skips to the next instruction
     based on the result. *)
   let branch_instruction ~valid (decoded_instruction : _ Decoded_instruction.t) scope =
-    let { Branch.O.new_pc } =
-      Branch.hierarchical
-        scope
-        { Branch.I.op = decoded_instruction.branch_onehot
-        ; lhs = decoded_instruction.argument_1
-        ; rhs = decoded_instruction.argument_2
-        ; branch_offset = decoded_instruction.argument_3
-        ; pc = decoded_instruction.pc
-        }
-    in
     { Opcode_output.valid =
         valid &: Decoded_opcode.valid decoded_instruction.opcode Branch
     ; transaction =
-        { Transaction.set_rd = gnd; new_rd = zero register_width; error = gnd; new_pc }
+        { Transaction.set_rd = gnd
+        ; new_rd = zero register_width
+        ; error = gnd
+        ; new_pc =
+            (Branch.hierarchical
+               scope
+               { Branch.I.op = decoded_instruction.branch_onehot
+               ; lhs = decoded_instruction.argument_1
+               ; rhs = decoded_instruction.argument_2
+               ; branch_offset = decoded_instruction.argument_3
+               ; pc = decoded_instruction.pc
+               })
+              .new_pc
+        }
     }
   ;;
 
@@ -176,26 +179,25 @@ struct
   let output_reg_enable (_ : _ O.t) = vdd
 
   let create scope ({ I.clock; instruction } : _ I.t) =
-    let input_valid = instruction.valid in
+    let valid = instruction.valid in
     let input_instruction = instruction.value in
-    let spec = Clocking.to_spec clock in
-    let spec_no_clear = Clocking.to_spec_no_clear clock in
-    let%hw is_muldiv =
-      if Hart_config.Extensions.zmul
-      then Option.value_exn input_instruction.is_muldiv
-      else gnd
-    in
     let%hw mul_start =
-      input_valid &: Decoded_opcode.valid input_instruction.opcode ALU &: is_muldiv
+      valid
+      &: Decoded_opcode.valid input_instruction.opcode ALU
+      &: (if Hart_config.Extensions.zmul
+          then Option.value_exn input_instruction.is_muldiv
+          else gnd)
     in
     let%hw mul_pending = wire 1 in
-    let held_instruction : Signal.t Decoded_instruction.t =
-      Decoded_instruction.Of_signal.reg ~enable:mul_start spec_no_clear input_instruction
-    in
     let decoded_instruction =
-      Decoded_instruction.Of_signal.mux2 mul_pending held_instruction input_instruction
+      Decoded_instruction.Of_signal.mux2
+        mul_pending
+        (Decoded_instruction.Of_signal.reg
+           ~enable:mul_start
+           (Clocking.to_spec_no_clear clock)
+           input_instruction)
+        input_instruction
     in
-    let valid = input_valid in
     let instruction_table = instruction_table ~clock ~valid ~decoded_instruction scope in
     let executed_valid =
       List.map ~f:Table_entry.output instruction_table
@@ -204,19 +206,11 @@ struct
     in
     (* Instructions handled by the memory or write back stages are simply
        passed through this stage. *)
-    let opcode = decoded_instruction.opcode in
     let%hw pass_through_valid =
       valid
-      &: (Decoded_opcode.valid opcode Load
-          |: Decoded_opcode.valid opcode Store
-          |: Decoded_opcode.valid opcode System)
-    in
-    let pass_through_transaction =
-      { Transaction.set_rd = gnd
-      ; new_rd = zero register_width
-      ; new_pc = next_instruction decoded_instruction.pc
-      ; error = gnd
-      }
+      &: (Decoded_opcode.valid decoded_instruction.opcode Load
+          |: Decoded_opcode.valid decoded_instruction.opcode Store
+          |: Decoded_opcode.valid decoded_instruction.opcode System)
     in
     let transaction =
       let opcodes_with_valid =
@@ -225,13 +219,27 @@ struct
           { With_valid.valid = output.valid; value = output.transaction })
       in
       Transaction.Of_signal.onehot_select
-        ({ With_valid.valid = pass_through_valid; value = pass_through_transaction }
+        ({ With_valid.valid = pass_through_valid
+         ; value =
+             { Transaction.set_rd = gnd
+             ; new_rd = zero register_width
+             ; new_pc = next_instruction decoded_instruction.pc
+             ; error = gnd
+             }
+         }
          :: opcodes_with_valid)
     in
-    let valid = executed_valid |: pass_through_valid in
-    let%hw mul_done = mul_pending &: executed_valid in
-    mul_pending <-- reg spec (mux2 mul_start vdd (mux2 mul_done gnd mul_pending));
-    { O.instruction = { With_valid.valid; value = decoded_instruction }
+    mul_pending
+    <-- reg
+          (Clocking.to_spec clock)
+          (mux2
+             mul_start
+             vdd
+             (mux2 (mul_pending &: executed_valid) gnd mul_pending));
+    { O.instruction =
+        { With_valid.valid = executed_valid |: pass_through_valid
+        ; value = decoded_instruction
+        }
     ; transaction
     ; error = transaction.error
     }

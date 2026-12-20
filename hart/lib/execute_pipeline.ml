@@ -108,12 +108,11 @@ struct
   end
 
   let create scope (i : _ I.t) =
-    let register_width = Register_width.bits Hart_config.register_width in
     (* Control feedback from write back to fetch and the stages. No separate
        flush signal is needed: write back reports when a committed instruction
        deviated from the predicted PC + 4 flow. *)
     let%hw branched = wire 1 in
-    let%hw branched_new_pc = wire register_width in
+    let%hw branched_new_pc = wire (Register_width.bits Hart_config.register_width) in
     let%hw pipeline_clear = i.clock.clear |: branched in
     (* Fetch will try to maintain one instruction per clock (with pushback)
        with an assumed PC of PC + 4. On branch the entire pipeline is flushed.
@@ -130,9 +129,7 @@ struct
         ; read_response = i.read_instruction_response
         }
     in
-    let read_instruction = fetch.read_bus in
     let%hw queue_empty = fetch.empty in
-    let%hw head_instruction = fetch.instruction in
     (* Decode *)
     let%hw decode_input_valid = wire 1 in
     let%hw execute_ready = wire 1 in
@@ -150,9 +147,7 @@ struct
             }
         }
     in
-    let%hw decode_valid = Decode.output_valid decode.output in
     let decoded_head = decode.raw_output.instruction.value in
-    let decoded_output = decode.output.instruction.value in
     (* Execute *)
     let%hw mem_ready = wire 1 in
     let execute =
@@ -162,12 +157,14 @@ struct
         ; next_ready = mem_ready
         ; input =
             { Execute.Implementation.I.clock = stage_clock
-            ; instruction = { With_valid.valid = decode_valid; value = decoded_output }
+            ; instruction =
+                { With_valid.valid = Decode.output_valid decode.output
+                ; value = decode.output.instruction.value
+                }
             }
         }
     in
     execute_ready <-- execute.ready;
-    let%hw execute_valid = Execute.output_valid execute.output in
     (* Memory *)
     let%hw wb_ready = wire 1 in
     let memory_op =
@@ -178,7 +175,7 @@ struct
         ; input =
             { Memory_op.Implementation.I.clock = stage_clock
             ; instruction =
-                { With_valid.valid = execute_valid
+                { With_valid.valid = Execute.output_valid execute.output
                 ; value = execute.output.instruction.value
                 }
             ; transaction = execute.output.transaction
@@ -219,24 +216,25 @@ struct
     let%hw write_back_valid = Write_back.output_valid write_back.output in
     branched <-- (~:(i.clock.clear) &: write_back_valid &: write_back.output.branched);
     branched_new_pc <-- write_back.output.branched_new_pc;
-    let%hw write_back_commit = write_back_valid in
     (* Decode hazard detection against all instructions currently in flight. *)
     let%hw decode_accept = wire 1 in
-    let write_tracker =
-      Write_tracker.create
-        ~pipeline_length:4
-        { Write_tracker.I.clock = stage_clock
-        ; input =
-            { With_valid.valid = decode_accept
-            ; value = { rd = decoded_head.rd; will_set = decoded_head.will_set_rd }
-            }
-        ; retired = write_back_valid
-        }
-    in
     let hazard_detector =
       Hazard_detector.create
         { Hazard_detector.I.decoded_head = decode.raw_output.instruction.value
-        ; hazards = write_tracker.hazards
+        ; hazards =
+            (Write_tracker.create
+               ~pipeline_length:4
+               { Write_tracker.I.clock = stage_clock
+               ; input =
+                   { With_valid.valid = decode_accept
+                   ; value =
+                       { Write_tracker.Entry.rd = decoded_head.rd
+                       ; will_set = decoded_head.will_set_rd
+                       }
+                   }
+               ; retired = write_back_valid
+               })
+              .hazards
         }
     in
     decode_input_valid <-- (~:queue_empty &: ~:(hazard_detector.raw_hazard) &: ~:pipeline_clear);
@@ -252,11 +250,11 @@ struct
         ; decode_stall = ~:queue_empty &: hazard_detector.raw_hazard &: ~:pipeline_clear
         }
     in
-    { O.valid = write_back_commit
+    { O.valid = write_back_valid
     ; registers = write_back.output.registers.value
     ; is_ecall = write_back.raw_output.is_ecall
     ; fault = write_back.output.fault
-    ; read_instruction
+    ; read_instruction = fetch.read_bus
     ; read_data = memory_op.raw_output.read_bus
     ; write_data = memory_op.raw_output.write_bus
     ; retires = statistics.retires
