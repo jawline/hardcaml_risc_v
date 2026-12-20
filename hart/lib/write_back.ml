@@ -86,10 +86,7 @@ struct
        older instruction branching away from PC+4; the successor is wrong path
        and must not update architectural state. *)
     let%hw commit =
-      active
-      &: ~:(wb_instr.opcode.packed ==:. 0)
-      &: ~:wb_wait_ecall
-      &: ~:(i.clock.clear)
+      active &: ~:(wb_instr.opcode.packed ==:. 0) &: ~:wb_wait_ecall &: ~:(i.clock.clear)
     in
     pending
     <-- reg
@@ -129,8 +126,7 @@ struct
          }
          : Signal.t Registers.For_writeback.With_valid.t)
     ; is_ecall = is_ecall &: ecall_transaction.valid
-    ; fault =
-        active &: mux2 valid i.error (reg ~enable:valid spec_no_clear i.error)
+    ; fault = active &: mux2 valid i.error (reg ~enable:valid spec_no_clear i.error)
     ; branch = commit &: ~:(i.system_clear) &: wb_transaction_effective.branch
     ; branch_new_pc = wb_transaction_effective.new_pc
     }

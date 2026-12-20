@@ -192,9 +192,10 @@ struct
     let%hw mul_start =
       valid
       &: Decoded_opcode.valid input_instruction.opcode ALU
-      &: (if Hart_config.Extensions.zmul
-          then Option.value_exn input_instruction.is_muldiv
-          else gnd)
+      &:
+      if Hart_config.Extensions.zmul
+      then Option.value_exn input_instruction.is_muldiv
+      else gnd
     in
     let%hw mul_pending = wire 1 in
     let decoded_instruction =
@@ -241,10 +242,7 @@ struct
     mul_pending
     <-- reg
           (Clocking.to_spec clock)
-          (mux2
-             mul_start
-             vdd
-             (mux2 (mul_pending &: executed_valid) gnd mul_pending));
+          (mux2 mul_start vdd (mux2 (mul_pending &: executed_valid) gnd mul_pending));
     { O.instruction =
         { With_valid.valid = executed_valid |: pass_through_valid
         ; value = decoded_instruction

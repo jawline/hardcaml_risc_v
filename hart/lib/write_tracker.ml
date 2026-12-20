@@ -60,9 +60,7 @@ let create ~pipeline_length (i : _ I.t) =
             i.retired
             (if index = pipeline_length - 1
              then
-               { With_valid.valid = gnd
-               ; value = { Entry.rd = zero 5; will_set = gnd }
-               }
+               { With_valid.valid = gnd; value = { Entry.rd = zero 5; will_set = gnd } }
              else List.nth_exn regs (index + 1))
             (List.nth_exn regs index)))
        vdd)
@@ -70,8 +68,6 @@ let create ~pipeline_length (i : _ I.t) =
       Entry.With_valid.Of_signal.(reg_value <-- reg (Clocking.to_spec i.clock) next_value));
   { O.hazards =
       List.map regs ~f:(fun slot ->
-        { Entry.rd = (value slot).rd
-        ; will_set = (value slot).will_set &: valid slot
-        })
+        { Entry.rd = (value slot).rd; will_set = (value slot).will_set &: valid slot })
   }
 ;;

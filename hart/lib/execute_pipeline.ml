@@ -166,16 +166,14 @@ struct
     execute_ready <-- execute.ready;
     (* Memory *)
     let%hw wb_ready = wire 1 in
-    let%hw side_effect_allowed = 
-            reg
-          ~clear_to:vdd
-          ~initialize_to:Bits.vdd
-          ~enable:(Execute.output_valid execute.output
-               &: mem_ready)
-          (Clocking.to_spec stage_clock)
-            ~:(execute.output.transaction.branch)
-              
-            in
+    let%hw side_effect_allowed =
+      reg
+        ~clear_to:vdd
+        ~initialize_to:Bits.vdd
+        ~enable:(Execute.output_valid execute.output &: mem_ready)
+        (Clocking.to_spec stage_clock)
+        ~:(execute.output.transaction.branch)
+    in
     let memory_op =
       Memory_op.hierarchical
         scope
@@ -244,7 +242,8 @@ struct
               .hazards
         }
     in
-    decode_input_valid <-- (~:queue_empty &: ~:(hazard_detector.raw_hazard) &: ~:pipeline_clear);
+    decode_input_valid
+    <-- (~:queue_empty &: ~:(hazard_detector.raw_hazard) &: ~:pipeline_clear);
     decode_accept <-- (decode_input_valid &: decode.ready);
     fetch_rd <-- decode_accept;
     (* Statistics *)

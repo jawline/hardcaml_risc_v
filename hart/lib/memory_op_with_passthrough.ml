@@ -69,10 +69,7 @@ struct
       Decoded_instruction.Of_signal.mux2
         valid
         input_instruction
-        (Decoded_instruction.Of_signal.reg
-           ~enable:valid
-           spec_no_clear
-           input_instruction)
+        (Decoded_instruction.Of_signal.reg ~enable:valid spec_no_clear input_instruction)
     in
     let transaction =
       Transaction.Of_signal.mux2
@@ -90,8 +87,7 @@ struct
         scope
         { Memory_op.I.clock = i.clock
         ; instruction =
-            { With_valid.valid =
-                valid &: needs_op &: i.side_effect_allowed
+            { With_valid.valid = valid &: needs_op &: i.side_effect_allowed
             ; value = instruction
             }
         ; instret = i.instret
@@ -102,9 +98,7 @@ struct
         }
     in
     { O.instruction =
-        { With_valid.valid = mux2 needs_op logic.valid valid
-        ; value = instruction
-        }
+        { With_valid.valid = mux2 needs_op logic.valid valid; value = instruction }
     ; transaction =
         Transaction.Of_signal.onehot_select
           [ { With_valid.valid = needs_op; value = logic.transaction }

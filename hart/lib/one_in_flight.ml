@@ -68,9 +68,7 @@ module Make (M : Module) = struct
           ~valid:out_valid
           (M.O.Of_signal.reg
              ~enable:
-               (captured
-                &: M.output_valid raw_output
-                &: M.output_reg_enable raw_output)
+               (captured &: M.output_valid raw_output &: M.output_reg_enable raw_output)
              ~clear:(M.output_clear i.input)
              (Clocking.to_spec_no_clear i.clock)
              raw_output)

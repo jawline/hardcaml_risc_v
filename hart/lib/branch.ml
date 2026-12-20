@@ -35,9 +35,12 @@ module Make (Hart_config : Hart_config_intf.S) = struct
       ]
     in
     let conditions =
-      [ Funct3.Branch.Beq, ( ==: ); Funct3.Branch.Bne, ( <>: )
-      ; Funct3.Branch.Blt, ( <+ ); Funct3.Branch.Bge, ( >=+ )
-      ; Funct3.Branch.Bltu, ( <: ); Funct3.Branch.Bgeu, ( >=: )
+      [ Funct3.Branch.Beq, ( ==: )
+      ; Funct3.Branch.Bne, ( <>: )
+      ; Funct3.Branch.Blt, ( <+ )
+      ; Funct3.Branch.Bge, ( >=+ )
+      ; Funct3.Branch.Bltu, ( <: )
+      ; Funct3.Branch.Bgeu, ( >=: )
       ]
     in
     let all_options_with_valid =

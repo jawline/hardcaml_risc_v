@@ -25,10 +25,10 @@ struct
           acc
           |: (entry.will_set
               &: (entry.rd <>:. 0)
-              &: ((i.decoded_head.uses_rs1
-                   &: (i.decoded_head.rs1_index ==: entry.rd))
-                  |: (i.decoded_head.uses_rs2
-                      &: (i.decoded_head.rs2_index ==: entry.rd)))))
+              &: (i.decoded_head.uses_rs1
+                  &: (i.decoded_head.rs1_index ==: entry.rd)
+                  |: (i.decoded_head.uses_rs2 &: (i.decoded_head.rs2_index ==: entry.rd))
+                 )))
     }
   ;;
 end

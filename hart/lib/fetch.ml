@@ -115,14 +115,10 @@ struct
       &: (total_minus_response <:. max_outstanding_requests)
     in
     request_accepted <-- (request_valid &: read_bus.ready);
-    let%hw fetch_pc_next =
-      mux2 request_accepted (request_pc +:. 4) fetch_pc
-    in
+    let%hw fetch_pc_next = mux2 request_accepted (request_pc +:. 4) fetch_pc in
     fetch_pc <-- reg ~clear reg_spec_no_clear fetch_pc_next;
     recovering
-    <-- reg
-          reg_spec_no_clear
-          (mux2 clear vdd (mux2 request_accepted gnd recovering));
+    <-- reg reg_spec_no_clear (mux2 clear vdd (mux2 request_accepted gnd recovering));
     { O.read_bus =
         { Memory.Read_bus.Source.valid = request_valid
         ; data = { address = (Memory.byte_address_to_memory_address request_pc).value }
