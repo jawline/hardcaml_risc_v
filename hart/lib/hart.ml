@@ -35,6 +35,10 @@ struct
       ; read_instruction : 'a Memory.Read_bus.Source.t
       ; read_data : 'a Memory.Read_bus.Source.t
       ; write_data : 'a Memory.Write_bus.Source.t
+      ; retires : 'a [@bits 32]
+      ; clocks : 'a [@bits 32]
+      ; pipeline_clears : 'a [@bits 32]
+      ; decode_stalls : 'a [@bits 32]
       }
     [@@deriving hardcaml ~rtlmangle:"$", fields ~getters]
   end
@@ -71,6 +75,10 @@ struct
     ; read_instruction = executor.read_instruction
     ; read_data = executor.read_data
     ; write_data = executor.write_data
+    ; retires = executor.retires
+    ; clocks = executor.clocks
+    ; pipeline_clears = executor.pipeline_clears
+    ; decode_stalls = executor.decode_stalls
     }
   ;;
 

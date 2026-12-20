@@ -16,10 +16,7 @@ module Make
   end
 
   module O : sig
-    type 'a t =
-      { valid : 'a
-      ; instruction : 'a Decoded_instruction.t
-      }
+    type 'a t = { instruction : 'a Decoded_instruction.With_valid.t }
     [@@deriving hardcaml]
   end
 

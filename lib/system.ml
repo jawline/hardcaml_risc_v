@@ -317,9 +317,10 @@ struct
        state. *)
     (* TODO: This is a terrible implementation of ecall, it would be better if there was a postbox style interface. *)
     let hart0 = List.nth_exn harts 0 in
-    (* Delay the ecall by a cycle so we can register all the relevant
-       registers, reducing routing pressure. *)
-    (* TODO: This is pretty jank - move ecall to write back and pass 'ecall registers' out of the pipeline *)
+    (* The ecall is retired in write back: [hart0.is_ecall] is high on the
+       commit cycle and the register file it reads is the committed one
+       (ecall does not write any register itself), so the arguments below
+       are stable when the transaction is handed off. *)
     let%hw delayed_r5 = List.nth_exn hart0.registers.general 5 ==:. 0 in
     let%hw delayed_r6 = List.nth_exn hart0.registers.general 6 in
     let%hw delayed_r7 =
@@ -328,7 +329,6 @@ struct
     in
     let%hw is_dma_write = hart0.is_ecall &: delayed_r5 in
     let%hw next_pc = hart0.registers.pc +:. 4 in
-    (* TODO: I think this can race. *)
     Memory_to_packet8.Input.With_valid.Of_signal.(
       tx_input
       <-- { valid = is_dma_write &: tx_ready

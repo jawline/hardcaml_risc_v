@@ -8,8 +8,7 @@ module Make
   module I : sig
     type 'a t =
       { clock : 'a Clocking.t
-      ; valid : 'a
-      ; instruction : 'a Decoded_instruction.t
+      ; instruction : 'a Decoded_instruction.With_valid.t
       ; instret : 'a
       }
     [@@deriving hardcaml]

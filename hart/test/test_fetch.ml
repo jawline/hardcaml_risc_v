@@ -20,29 +20,31 @@ module Test_machine = struct
     type 'a t =
       { clock : 'a
       ; clear : 'a
-      ; valid : 'a [@rtlprefix "input_"]
-      ; address : 'a [@bits 32] [@rtlprefix "input_"]
+      ; redirect_pc : 'a [@bits 32]
+      ; rd : 'a
       }
     [@@deriving hardcaml]
   end
 
   module O = struct
     type 'a t =
-      { valid : 'a
-      ; value : 'a [@bits 32]
+      { instruction : 'a [@bits 32]
+      ; pc : 'a [@bits 32]
+      ; empty : 'a
       }
     [@@deriving hardcaml]
   end
 
-  let create (scope : Scope.t) ({ I.clock; clear; valid; address } : _ I.t) =
+  let create (scope : Scope.t) ({ I.clock; clear; redirect_pc; rd } : _ I.t) =
     let read_bus = Read_bus.Dest.Of_always.wire zero in
     let read_response = Read_response.With_valid.Of_always.wire zero in
     let fetch =
       Fetch.hierarchical
         scope
         { Fetch.I.clock = { clock; clear }
-        ; valid
-        ; pc = address
+        ; clear
+        ; redirect_pc
+        ; rd
         ; read_bus = Read_bus.Dest.Of_always.value read_bus
         ; read_response = Read_response.With_valid.Of_always.value read_response
         }
@@ -70,7 +72,7 @@ module Test_machine = struct
           read_response
           (List.nth_exn controller.data.read_response 0)
       ];
-    { O.valid = fetch.valid; value = fetch.instruction }
+    { O.instruction = fetch.instruction; pc = fetch.pc; empty = fetch.empty }
   ;;
 end
 
@@ -93,64 +95,32 @@ let clear sim =
   inputs.clear := Bits.gnd
 ;;
 
-let issue_load ~address sim =
-  let inputs : _ Test_machine.I.t = Cyclesim.inputs sim in
-  let outputs_before : _ Test_machine.O.t =
-    Cyclesim.outputs ~clock_edge:Side.Before sim
-  in
-  inputs.valid := Bits.vdd;
-  inputs.address := of_unsigned_int ~width:32 address;
-  Cyclesim.cycle sim;
-  inputs.valid := Bits.gnd;
-  let rec loop_until_valid max =
-    if max = 0 then raise_s [%message "BUG: Timed out"];
-    if Bits.to_bool !(outputs_before.valid)
-    then ()
-    else (
-      Cyclesim.cycle sim;
-      loop_until_valid (max - 1))
-  in
-  loop_until_valid 50;
-  let print ~msg =
-    let outputs = Test_machine.O.map ~f:(fun t -> Bits.to_int_trunc !t) outputs_before in
-    print_s [%message msg (outputs : int Test_machine.O.t)]
-  in
-  print ~msg:"The cycle valid raised";
-  ()
-;;
-
-let%expect_test "fetch basic test" =
+let%expect_test "free running fetch" =
   create_sim (fun sim ->
-    clear sim;
-    let issue address =
-      try issue_load ~address sim with
-      | _ -> print_s [%message "BUG: Timed out or exception"]
-    in
-    (* Initialize the main memory to some known values for testing. *)
     Test_util.program_ram
       sim
       (Array.init
          ~f:(fun i -> Bits.of_unsigned_int ~width:8 (if i % 4 = 0 then i else 0))
          128);
-    issue 0;
-    [%expect {| ("The cycle valid raised" (outputs ((valid 1) (value 0)))) |}];
-    issue 4;
-    [%expect {| ("The cycle valid raised" (outputs ((valid 1) (value 4)))) |}];
-    issue 8;
-    [%expect {| ("The cycle valid raised" (outputs ((valid 1) (value 8)))) |}];
-    issue 12;
-    [%expect {| ("The cycle valid raised" (outputs ((valid 1) (value 12)))) |}];
-    issue 0;
-    [%expect {| ("The cycle valid raised" (outputs ((valid 1) (value 0)))) |}];
-    issue 0;
-    [%expect {| ("The cycle valid raised" (outputs ((valid 1) (value 0)))) |}];
-    issue 0;
-    [%expect {| ("The cycle valid raised" (outputs ((valid 1) (value 0)))) |}];
-    issue 4;
-    [%expect {| ("The cycle valid raised" (outputs ((valid 1) (value 4)))) |}];
-    issue 4;
-    [%expect {| ("The cycle valid raised" (outputs ((valid 1) (value 4)))) |}];
-    issue 12;
-    [%expect {| ("The cycle valid raised" (outputs ((valid 1) (value 12)))) |}]);
-  [%expect {| |}]
+    clear sim;
+    let inputs : _ Test_machine.I.t = Cyclesim.inputs sim in
+    let outputs : _ Test_machine.O.t = Cyclesim.outputs sim in
+    let seen = ref [] in
+    for _ = 1 to 60 do
+      if not (Bits.to_bool !(outputs.empty))
+      then (
+        seen
+        := (Bits.to_int_trunc !(outputs.pc), Bits.to_int_trunc !(outputs.instruction))
+           :: !seen;
+        inputs.rd := Bits.vdd;
+        Cyclesim.cycle sim;
+        inputs.rd := Bits.gnd)
+      else Cyclesim.cycle sim
+    done;
+    print_s [%message (List.take (List.rev !seen) 8 : (int * int) list)]);
+  [%expect
+    {|
+    ("List.take (List.rev (!seen)) 8"
+     ((0 0) (4 4) (8 8) (12 12) (16 16) (20 20) (24 24) (28 28)))
+    |}]
 ;;

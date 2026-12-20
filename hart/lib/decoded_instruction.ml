@@ -184,6 +184,12 @@ module Make (Hart_config : Hart_config_intf.S) (Registers : Registers_intf.S) = 
       ; argument_3 : 'a [@bits register_width]
       ; rd : 'a [@bits 5]
         (** Rd just points to the rd slot rather than containing the register *)
+      ; rs1_index : 'a [@bits 5]
+        (** Register index of the first source operand (rs1). Used for hazard detection. *)
+      ; rs2_index : 'a [@bits 5]
+        (** Register index of the second source operand (rs2). Used for hazard detection. *)
+      ; uses_rs1 : 'a (** Whether the instruction actually reads [rs1_index]. *)
+      ; uses_rs2 : 'a (** Whether the instruction actually reads [rs2_index]. *)
       ; csr : 'a [@bits 12]
       ; is_ecall : 'a
       ; is_csr : 'a
@@ -232,6 +238,20 @@ module Make (Hart_config : Hart_config_intf.S) (Registers : Registers_intf.S) = 
       Alu_operation.Onehot.Of_signal.mux2 (is_lui |: is_auipc) add op_mode
     ;;
 
+    let uses_rs1 (opcode : _ Opcodes.t) =
+      opcode.is_op
+      |: opcode.is_op_imm
+      |: opcode.is_jalr
+      |: opcode.is_branch
+      |: opcode.is_load
+      |: opcode.is_store
+      |: (opcode.is_system &: opcode.is_csr)
+    ;;
+
+    let uses_rs2 (opcode : _ Opcodes.t) =
+      opcode.is_op |: opcode.is_branch |: opcode.is_store
+    ;;
+
     let of_instruction instruction registers scope =
       let rd_index = Instruction_parts.rd instruction in
       let%hw.Opcodes.Of_signal opcodes = Opcodes.decode scope instruction in
@@ -263,6 +283,8 @@ module Make (Hart_config : Hart_config_intf.S) (Registers : Registers_intf.S) = 
           , Some (funct7.:(0) &: opcodes.is_op) ))
         else None, None
       in
+      let%hw uses_rs1 = uses_rs1 opcodes in
+      let%hw uses_rs2 = uses_rs2 opcodes in
       let branch_onehot =
         let test_funct3 op = funct3 ==:. Funct3.Branch.to_int op in
         Funct3.Branch.Onehot.construct_onehot ~f:test_funct3
@@ -287,6 +309,10 @@ module Make (Hart_config : Hart_config_intf.S) (Registers : Registers_intf.S) = 
             (opcodes.is_system &: opcodes.is_ecall)
             (of_unsigned_int ~width:5 5)
             rd_index
+      ; rs1_index = Instruction_parts.rs1 instruction
+      ; rs2_index = Instruction_parts.rs2 instruction
+      ; uses_rs1
+      ; uses_rs2
       ; csr = immediates.csr
       ; is_ecall = opcodes.is_ecall
       ; is_csr = opcodes.is_csr

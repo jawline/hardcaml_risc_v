@@ -26,18 +26,18 @@ let print (outputs : _ Csr.O.t) =
 
 let read_register ~address sim =
   let inputs : _ Csr.I.t = Cyclesim.inputs sim in
-  inputs.valid := vdd;
-  inputs.instruction.opcode.packed
+  inputs.instruction.valid := vdd;
+  inputs.instruction.value.opcode.packed
   := (Decoded_opcode.construct_onehot_bits ~f:(function
         | Decoded_opcode.System -> vdd
         | _ -> gnd))
        .packed;
-  inputs.instruction.is_csr := vdd;
-  inputs.instruction.funct3
+  inputs.instruction.value.is_csr := vdd;
+  inputs.instruction.value.funct3
   := of_unsigned_int ~width:3 (Funct3.System.to_int Funct3.System.Csrrs);
-  inputs.instruction.csr := of_unsigned_int ~width:12 address;
+  inputs.instruction.value.csr := of_unsigned_int ~width:12 address;
   Cyclesim.cycle sim;
-  inputs.valid := gnd
+  inputs.instruction.valid := gnd
 ;;
 
 let%expect_test "read registers test" =

@@ -27,6 +27,10 @@ module Make (Hart_config : Hart_config_intf.S) (Memory : Memory_bus_intf.S) : si
     type 'a t =
       { error : 'a
       ; finished : 'a
+      ; ready : 'a
+        (** Low while the store state machine is running (including the finishing
+            cycle). While not ready, the memory stage cannot accept a new
+            instruction. *)
       ; write_bus : 'a Memory.Write_bus.Source.t
       }
     [@@deriving hardcaml]

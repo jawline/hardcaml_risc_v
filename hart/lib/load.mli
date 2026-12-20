@@ -24,6 +24,10 @@ module Make (Hart_config : Hart_config_intf.S) (Memory : Memory_bus_intf.S) : si
       { new_rd : 'a
       ; error : 'a
       ; finished : 'a
+      ; ready : 'a
+        (** Low while the load state machine is running (including the finishing
+            cycle). While not ready, the memory stage cannot accept a new
+            instruction. *)
       ; read_bus : 'a Memory.Read_bus.Source.t
       }
     [@@deriving hardcaml]

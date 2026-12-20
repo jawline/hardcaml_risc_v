@@ -9,8 +9,13 @@ module Make
   module I : sig
     type 'a t =
       { clock : 'a Clocking.t
-      ; valid : 'a
-      ; pc : 'a
+      ; clear : 'a
+        (* Consistent pipeline clear: flushes the fetch FIFO and redirects to
+           [redirect_pc]. *)
+      ; redirect_pc : 'a
+        (* New PC to fetch when [clear] is asserted. External clear still resets
+           fetch to PC 0 via the clock clear. *)
+      ; rd : 'a (* Pops the head instruction from the FIFO. *)
       ; read_bus : 'a Memory.Read_bus.Dest.t
       ; read_response : 'a Memory.Read_response.With_valid.t
       }
@@ -19,9 +24,10 @@ module Make
 
   module O : sig
     type 'a t =
-      { valid : 'a
+      { read_bus : 'a Memory.Read_bus.Source.t
       ; instruction : 'a
-      ; read_bus : 'a Memory.Read_bus.Source.t
+      ; pc : 'a
+      ; empty : 'a
       }
     [@@deriving hardcaml]
   end

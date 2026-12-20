@@ -31,6 +31,9 @@ module Make (Hart_config : Hart_config_intf.S) (Memory : Memory_bus_intf.S) = st
     type 'a t =
       { error : 'a
       ; finished : 'a
+      ; ready : 'a
+        (** Low while the state machine is running (including the finishing
+            cycle). Used for hazard detection. *)
       ; write_bus : 'a Memory.Write_bus.Source.t
       }
     [@@deriving hardcaml ~rtlmangle:"$"]
@@ -167,6 +170,7 @@ module Make (Hart_config : Hart_config_intf.S) (Memory : Memory_bus_intf.S) = st
            write finished signal OR immediately with error if we are unaligned.
         *)
         store_finished.value
+    ; ready = ~:(current_state.is Preparing_store |: current_state.is Waiting_for_store)
     ; write_bus =
         { valid = current_state.is Preparing_store
         ; data =

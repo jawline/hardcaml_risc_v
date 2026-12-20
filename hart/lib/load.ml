@@ -25,6 +25,12 @@ module Make (Hart_config : Hart_config_intf.S) (Memory : Memory_bus_intf.S) = st
       { new_rd : 'a [@bits register_width]
       ; error : 'a
       ; finished : 'a
+        (** High for the cycle the load completes. The state machine returns to
+            Idle on the following edge. *)
+      ; ready : 'a
+        (** Low while the state machine is running (including the finishing
+            cycle). While not ready, the memory stage cannot accept a new
+            instruction. *)
       ; read_bus : 'a Memory.Read_bus.Source.t
       }
     [@@deriving hardcaml ~rtlmangle:"$"]
@@ -158,6 +164,9 @@ module Make (Hart_config : Hart_config_intf.S) (Memory : Memory_bus_intf.S) = st
            cached_op)
     ; error = read_response.valid |: inputs_are_error
     ; finished = finished.value
+    ; ready =
+        ~:(current_state.is Waiting_for_memory_controller
+           |: current_state.is Waiting_for_load)
     ; read_bus = { valid = load_valid.value; data = { address = aligned_address } }
     }
   ;;

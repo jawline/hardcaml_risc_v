@@ -35,17 +35,20 @@ module Make (Hart_config : Hart_config_intf.S) = struct
   let partial_product_and_accumulate ~lhs ~rhs scope (i : _ I.t) =
     let spec = Clocking.to_spec i.clock in
     let spec_no_clear = Clocking.to_spec_no_clear i.clock in
-    let%hw valid = reg spec (i.valid &: i.is_muldiv) in
+    let%hw busy = wire 1 in
+    let%hw start = i.valid &: i.is_muldiv &: ~:busy in
+    let%hw valid = reg spec start in
     let%hw lhs = reg spec_no_clear lhs in
     let%hw rhs = reg spec_no_clear rhs in
     let%hw.Funct3.Muldiv.Onehot.Of_signal cached_op =
-      Funct3.Muldiv.Onehot.Of_signal.reg ~enable:valid spec_no_clear i.muldiv_op
+      Funct3.Muldiv.Onehot.Of_signal.reg ~enable:start spec_no_clear i.muldiv_op
     in
     let o =
       Prefix_multiplier.hierarchical
         scope
         { Prefix_multiplier.I.clock = i.clock; valid; lhs; rhs }
     in
+    busy <-- reg spec (mux2 start vdd (mux2 o.valid gnd busy));
     { O.valid = o.valid
     ; rd =
         Funct3.Muldiv.Onehot.switch

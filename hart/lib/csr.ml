@@ -14,8 +14,7 @@ struct
   module I = struct
     type 'a t =
       { clock : 'a Clocking.t
-      ; valid : 'a
-      ; instruction : 'a Decoded_instruction.t
+      ; instruction : 'a Decoded_instruction.With_valid.t
       ; instret : 'a
       }
     [@@deriving hardcaml ~rtlmangle:"$"]
@@ -29,11 +28,9 @@ struct
     [@@deriving hardcaml ~rtlmangle:"$"]
   end
 
-  let create
-        ~initialize_registers_to
-        scope
-        ({ clock; valid; instruction; instret } : _ I.t)
-    =
+  let create ~initialize_registers_to scope ({ clock; instruction; instret } : _ I.t) =
+    let valid = instruction.valid in
+    let instruction = instruction.value in
     (* TODO: Send a zero / sign extend signal too so the bank can decide how to expand bank signals smaller than the Hart register with. *)
     let csrrw = instruction.funct3 ==:. Funct3.System.to_int Csrrw in
     let register_io =

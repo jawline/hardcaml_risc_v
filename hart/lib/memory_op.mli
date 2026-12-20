@@ -1,7 +1,7 @@
-(** The memory operation stage of the pipeline. Takes in a decoded instruction
-    and drives the load / store state machines, producing a Transaction that
-    expresses the result of the memory access (the loaded value or the error
-    condition) for the write back step. *)
+(** The core memory operation logic. Drives the load / store state machines
+    and CSR accesses, producing a Transaction that expresses the result of the
+    operation (the loaded/CSR value or the error condition), without the
+    pipeline stage registers. *)
 open! Core
 
 open Hardcaml
@@ -12,13 +12,12 @@ module Make
     (Memory : Memory_bus_intf.S)
     (Registers : Registers_intf.S)
     (Decoded_instruction : Decoded_instruction_intf.M(Registers).S)
-    (Transaction : Transaction_intf.S)
-  : sig
+    (Transaction : Transaction_intf.S) : sig
   module I : sig
     type 'a t =
       { clock : 'a Clocking.t
-      ; valid : 'a
-      ; instruction : 'a Decoded_instruction.t
+      ; instruction : 'a Decoded_instruction.With_valid.t
+      ; instret : 'a
       ; read_bus : 'a Memory.Read_bus.Dest.t
       ; read_response : 'a Memory.Read_response.With_valid.t
       ; write_bus : 'a Memory.Write_bus.Dest.t
@@ -30,7 +29,6 @@ module Make
   module O : sig
     type 'a t =
       { valid : 'a
-      ; instruction : 'a Decoded_instruction.t
       ; transaction : 'a Transaction.t
       ; error : 'a
       ; read_bus : 'a Memory.Read_bus.Source.t

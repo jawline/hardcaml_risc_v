@@ -1,6 +1,7 @@
+(** The write back stage: the write back implementation wrapped by
+    [One_in_flight]. *)
 open! Core
-open Hardcaml
-open Signal
+
 open Hardcaml_memory_controller
 
 module Make
@@ -10,56 +11,10 @@ module Make
     (Decoded_instruction : Decoded_instruction_intf.M(Registers).S)
     (Transaction : Transaction_intf.S) =
 struct
-  module Op = Op.Make (Hart_config)
-  module Branch = Branch.Make (Hart_config)
-  module Load = Load.Make (Hart_config) (Memory)
-  module Store = Store.Make (Hart_config) (Memory)
+  module Implementation =
+    Write_back_with_passthrough.Make (Hart_config) (Memory) (Registers)
+      (Decoded_instruction)
+      (Transaction)
 
-  module I = struct
-    type 'a t =
-      { clock : 'a Clocking.t
-      ; valid : 'a [@rtlprefix "input_"]
-      ; registers : 'a Registers.For_writeback.t [@rtlprefix "input_"]
-      ; instruction : 'a Decoded_instruction.t
-      ; transaction : 'a Transaction.t
-      }
-    [@@deriving hardcaml]
-  end
-
-  module O = struct
-    type 'a t =
-      { valid : 'a
-      ; registers : 'a Registers.For_writeback.t
-      }
-    [@@deriving hardcaml]
-  end
-
-  let create _scope (i : _ I.t) =
-    let reg_spec_with_clear = Clocking.to_spec i.clock in
-    let commit_transaction ~new_pc ~set_rd ~new_rd reg =
-      let reg = Registers.For_writeback.to_registers reg in
-      Registers.set_pc reg new_pc
-      |> Registers.assign_when
-           ~when_:set_rd
-           ~index_signal:i.instruction.rd
-           ~value_signal:new_rd
-      |> Registers.For_writeback.of_registers
-    in
-    { O.valid = reg reg_spec_with_clear i.valid
-    ; registers =
-        Registers.For_writeback.Of_signal.reg
-          ~enable:i.valid
-          reg_spec_with_clear
-          (commit_transaction
-             ~new_pc:i.transaction.new_pc
-             ~set_rd:i.transaction.set_rd
-             ~new_rd:i.transaction.new_rd
-             i.registers)
-    }
-  ;;
-
-  let hierarchical (scope : Scope.t) (input : Signal.t I.t) =
-    let module H = Hierarchy.In_scope (I) (O) in
-    H.hierarchical ~scope ~name:"write_back" create input
-  ;;
+  include One_in_flight.Make (Implementation)
 end

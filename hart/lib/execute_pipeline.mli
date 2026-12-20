@@ -1,14 +1,20 @@
-(** An implementation of a one in flight pipeline for execution of Risc-V
-    instructions. 
-    
-    Upon an input valid signal and a set of registers, this unit will fetch,
-    decode, execute, perform any memory operation and then write-back the
-    result to the register file over several cycles. If a second input enters
-    the pipeline before the first has been emitted the result is not well
-    defined as this pipeline does not currently detect hazards. *)
+(** A pipelined implementation of RISC-V instruction execution.
 
-(* TODO: Relax the one in flight semantic and do hazard detection. *)
+    Fetch is free running: it maintains its own fetch PC (predicting PC+4) and
+    fills a small instruction FIFO independently of instruction retirement.
+    Instructions then flow through one register stage per pipeline module:
+    Decode -> Execute -> Memory -> Write back, so multiple instructions can be
+    in flight.
+
+    Without operand forwarding, Decode stalls and bubbles younger stages while
+    an in-flight instruction in EX, MEM or WB writes a source register.
+    Control flow is resolved at write back: a mispredicted next PC clears the
+    pipeline using the pipeline clear signal and redirects fetch. Store/CSR
+    side effects in MEM are gated on the previous MEM transaction's new_pc
+    matching the current instruction's PC. Ecall handling happens at write back:
+    the external ecall transaction is selected at commit. *)
 open! Core
+
 open Hardcaml
 open Hardcaml_memory_controller
 
@@ -22,6 +28,8 @@ module Make
     type 'a t =
       { clock : 'a Clocking.t
       ; valid : 'a
+        (* Retained for interface compatibility. Fetch is free running and no
+           longer needs a valid pulse to step it. *)
       ; registers : 'a Registers.For_writeback.t
       ; ecall_transaction : 'a Transaction.With_valid.t
       ; instret : 'a
@@ -44,6 +52,13 @@ module Make
       ; read_instruction : 'a Memory.Read_bus.Source.t
       ; read_data : 'a Memory.Read_bus.Source.t
       ; write_data : 'a Memory.Write_bus.Source.t
+      ; retires : 'a
+            [@bits 32] (* Number of instructions committed since the last clear. *)
+      ; clocks : 'a [@bits 32] (* Number of clock cycles since the last clear. *)
+      ; pipeline_clears : 'a
+            [@bits 32] (* Number of PC-mispredict pipeline clears since the last clear. *)
+      ; decode_stalls : 'a [@bits 32]
+        (* Number of cycles decode was held by a register RAW hazard. *)
       }
     [@@deriving hardcaml]
   end

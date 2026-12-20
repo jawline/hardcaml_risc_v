@@ -39,6 +39,13 @@ module Make
       ; read_instruction : 'a Memory.Read_bus.Source.t
       ; read_data : 'a Memory.Read_bus.Source.t
       ; write_data : 'a Memory.Write_bus.Source.t
+      ; retires : 'a [@bits 32]
+        (** Number of instructions committed since the last clear. *)
+      ; clocks : 'a [@bits 32] (** Number of clock cycles since the last clear. *)
+      ; pipeline_clears : 'a [@bits 32]
+        (** Number of PC-mispredict pipeline clears since the last clear. *)
+      ; decode_stalls : 'a [@bits 32]
+        (** Number of cycles decode was held by a register RAW hazard. *)
       }
     [@@deriving hardcaml, fields ~getters]
   end

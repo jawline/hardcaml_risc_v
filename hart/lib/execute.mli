@@ -1,7 +1,6 @@
-(** The instruction executor. Takes in a decoded opcode and a register table
-    and produces a Transaction expressing the result of this operation. The
-    transaction is used to update the processor state during the final write
-    back step. *)
+(** The implementation of non-memory facing instructions (op, op_imm, branch,
+    etc). Passthrough memory operations to the next stage. Some instructions
+    (E.g., mul, with extensions) take multiple cycles. *)
 open! Core
 
 open Hardcaml
@@ -14,24 +13,23 @@ module Make
   module I : sig
     type 'a t =
       { clock : 'a Clocking.t
-      ; valid : 'a
-      ; instruction : 'a Decoded_instruction.t
-      ; ecall_transaction : 'a Transaction.With_valid.t
-      ; instret : 'a
+      ; instruction : 'a Decoded_instruction.With_valid.t
       }
     [@@deriving hardcaml]
   end
 
   module O : sig
     type 'a t =
-      { valid : 'a
-      ; instruction : 'a Decoded_instruction.t
+      { instruction : 'a Decoded_instruction.With_valid.t
       ; transaction : 'a Transaction.t
-      ; is_ecall : 'a
       ; error : 'a
       }
     [@@deriving hardcaml]
   end
 
+  val input_valid : Signal.t I.t -> Signal.t
+  val map_input_valid : Signal.t I.t -> valid:Signal.t -> Signal.t I.t
+  val output_valid : Signal.t O.t -> Signal.t
+  val map_output_valid : Signal.t O.t -> valid:Signal.t -> Signal.t O.t
   val hierarchical : Scope.t -> Signal.t I.t -> Signal.t O.t
 end

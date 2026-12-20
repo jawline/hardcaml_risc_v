@@ -18,21 +18,20 @@ struct
   end
 
   module O = struct
-    type 'a t =
-      { valid : 'a
-      ; instruction : 'a Decoded_instruction.t
-      }
+    type 'a t = { instruction : 'a Decoded_instruction.With_valid.t }
     [@@deriving hardcaml]
   end
 
   module Without_registers = struct
     let create scope (i : _ I.t) =
-      { O.valid = i.valid
-      ; instruction =
-          Decoded_instruction.of_instruction
-            i.instruction
-            (Registers.For_writeback.to_registers i.registers)
-            scope
+      { O.instruction =
+          { With_valid.valid = i.valid
+          ; value =
+              Decoded_instruction.of_instruction
+                i.instruction
+                (Registers.For_writeback.to_registers i.registers)
+                scope
+          }
       }
     ;;
 
@@ -48,12 +47,14 @@ struct
     let o = Without_registers.hierarchical scope i in
     if Hart_config.register_decode_output
     then
-      { O.valid = reg reg_spec_with_clear o.valid
-      ; instruction =
-          Decoded_instruction.Of_signal.reg
-            ~enable:o.valid
-            reg_spec_no_clear
-            o.instruction
+      { O.instruction =
+          { With_valid.valid = reg reg_spec_with_clear o.instruction.valid
+          ; value =
+              Decoded_instruction.Of_signal.reg
+                ~enable:o.instruction.valid
+                reg_spec_no_clear
+                o.instruction.value
+          }
       }
     else o
   ;;
