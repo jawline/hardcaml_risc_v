@@ -1,4 +1,3 @@
-(** Decode RAW hazard detection against in-flight writers. *)
 open! Core
 
 open Hardcaml
@@ -16,11 +15,11 @@ struct
   end
 
   module O = struct
-    type 'a t = { raw_hazard : 'a }
+    type 'a t = { should_stall : 'a }
   end
 
   let create (i : _ I.t) =
-    { O.raw_hazard =
+    { O.should_stall =
         List.fold i.hazards ~init:gnd ~f:(fun acc (entry : _ Write_tracker.Entry.t) ->
           acc
           |: (entry.will_set

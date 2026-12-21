@@ -243,7 +243,7 @@ struct
         }
     in
     decode_input_valid
-    <-- (~:queue_empty &: ~:(hazard_detector.raw_hazard) &: ~:pipeline_clear);
+    <-- (~:queue_empty &: ~:(hazard_detector.should_stall) &: ~:pipeline_clear);
     decode_accept <-- (decode_input_valid &: decode.ready);
     fetch_rd <-- decode_accept;
     (* Statistics *)
@@ -253,7 +253,7 @@ struct
         { Statistics.I.clock = i.clock
         ; retire = memory_valid &: write_back.ready &: ~:pipeline_clear
         ; pipeline_clear = branch
-        ; decode_stall = ~:queue_empty &: hazard_detector.raw_hazard &: ~:pipeline_clear
+        ; decode_stall = ~:queue_empty &: hazard_detector.should_stall &: ~:pipeline_clear
         }
     in
     { O.valid = write_back_valid

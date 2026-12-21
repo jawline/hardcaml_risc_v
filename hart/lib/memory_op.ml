@@ -1,7 +1,3 @@
-(** The core memory operation logic. Drives the load / store state machines
-    and CSR accesses, producing a Transaction that expresses the result of the
-    operation (the loaded/CSR value or the error condition), without the
-    pipeline stage registers. *)
 open! Core
 
 open Hardcaml

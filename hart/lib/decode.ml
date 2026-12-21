@@ -1,6 +1,3 @@
-(** The decode stage implementation.  Decodes a fetched instruction using the
-    current committed register file.  The surrounding [One_in_flight] wrapper
-    owns the input handshake and output register. *)
 open! Core
 
 open Hardcaml

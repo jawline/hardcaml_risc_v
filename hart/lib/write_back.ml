@@ -1,9 +1,3 @@
-(** The write back stage implementation.
-
-    Commits architectural state, detects deviations from the predicted PC+4 flow
-    and selects the external ecall transaction.  The output is combinational;
-    the surrounding [One_in_flight] wrapper owns the architectural register
-    output register. *)
 open! Core
 
 open Hardcaml
