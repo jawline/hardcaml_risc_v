@@ -1,5 +1,4 @@
 open! Core
-
 open Hardcaml
 open Hardcaml_memory_controller
 

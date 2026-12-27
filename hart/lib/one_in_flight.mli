@@ -1,5 +1,4 @@
 open! Core
-
 open Hardcaml
 
 module type Module = sig

@@ -1,5 +1,4 @@
 open! Core
-
 open Hardcaml
 open Signal
 
@@ -38,15 +37,9 @@ let create ~pipeline_length ({ I.clock; input; retired } : _ I.t) =
   let next_count count =
     let increment = uextend ~width:count_width (push &: ~:retired) in
     let decrement = uextend ~width:count_width (retired &: ~:push) in
-    (count +: increment -: decrement) |> sel_bottom ~width:count_width
+    count +: increment -: decrement |> sel_bottom ~width:count_width
   in
-  let in_flight =
-    reg_fb
-      ~width:count_width
-      ~clear_to:zero_count
-      spec
-      ~f:next_count
-  in
+  let in_flight = reg_fb ~width:count_width ~clear_to:zero_count spec ~f:next_count in
   (* Shift only when an instruction is accepted.  Slot 0 is the newest entry.
      Entries beyond the valid window keep their old values but are masked out. *)
   let slots =

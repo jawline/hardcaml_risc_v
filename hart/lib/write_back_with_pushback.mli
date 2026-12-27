@@ -1,5 +1,4 @@
 open! Core
-
 open Hardcaml_memory_controller
 
 module Make
@@ -9,12 +8,9 @@ module Make
     (Decoded_instruction : Decoded_instruction_intf.M(Registers).S)
     (Transaction : Transaction_intf.S) : sig
   module Implementation :
-    module type of Write_back.Make
-                    (Hart_config)
-                    (Memory)
-                    (Registers)
-                    (Decoded_instruction)
-                    (Transaction)
+      module type of
+        Write_back.Make (Hart_config) (Memory) (Registers) (Decoded_instruction)
+          (Transaction)
 
   include module type of One_in_flight.Make (Implementation)
 end

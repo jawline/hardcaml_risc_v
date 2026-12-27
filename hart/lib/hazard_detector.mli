@@ -2,7 +2,6 @@
     hazard has happened (so this instruction should stall).  *)
 
 open! Core
-
 open Hardcaml
 
 module Make

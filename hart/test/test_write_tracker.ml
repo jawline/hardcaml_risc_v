@@ -67,9 +67,7 @@ let check_equal (outputs : Bits.t ref Test_machine.O.t) ~model =
   then
     raise_s
       [%message
-        "write tracker hazards disagree with model"
-          (actual : string)
-          (expected : string)]
+        "write tracker hazards disagree with model" (actual : string) (expected : string)]
 ;;
 
 let set_inputs sim ~clear ~push ~rd ~will_set ~retired =
@@ -89,9 +87,7 @@ let cycle sim ~clear ~push ~rd ~will_set ~retired ~model =
     then []
     else (
       (* Model is newest first. *)
-      let model =
-        if retired then List.rev (List.tl_exn (List.rev model)) else model
-      in
+      let model = if retired then List.rev (List.tl_exn (List.rev model)) else model in
       let model = if push then { rd; will_set } :: model else model in
       model)
   in
@@ -101,40 +97,80 @@ let cycle sim ~clear ~push ~rd ~will_set ~retired ~model =
 ;;
 
 let%expect_test "write tracker shift register with occupancy mask" =
-  Harness.run
-    ~create:Test_machine.create
-    (fun ~inputs:_ ~outputs:_ sim ->
-       (* Push I0 (x1) then retire it before any further push.  No pop means the
+  Harness.run ~create:Test_machine.create (fun ~inputs:_ ~outputs:_ sim ->
+    (* Push I0 (x1) then retire it before any further push.  No pop means the
           old entry remains in the shift register, but it must be masked. *)
-       let model = ref [] in
-       model := cycle sim ~clear:false ~push:true ~rd:1 ~will_set:true ~retired:false ~model:!model;
-       model := cycle sim ~clear:false ~push:false ~rd:0 ~will_set:false ~retired:false ~model:!model;
-       model := cycle sim ~clear:false ~push:false ~rd:0 ~will_set:false ~retired:true ~model:!model;
-       (* Push three entries, then drain them with no further pushes. *)
-       model := cycle sim ~clear:false ~push:true ~rd:2 ~will_set:true ~retired:false ~model:!model;
-       model := cycle sim ~clear:false ~push:true ~rd:3 ~will_set:true ~retired:false ~model:!model;
-       model := cycle sim ~clear:false ~push:true ~rd:4 ~will_set:true ~retired:false ~model:!model;
-       let outputs : Bits.t ref Test_machine.O.t = Cyclesim.outputs sim in
-       print_s [%message (hazards_to_string outputs.hazards : string)];
-       model := cycle sim ~clear:false ~push:false ~rd:0 ~will_set:false ~retired:true ~model:!model;
-       print_s [%message (hazards_to_string outputs.hazards : string)];
-       model := cycle sim ~clear:false ~push:false ~rd:0 ~will_set:false ~retired:true ~model:!model;
-       model := cycle sim ~clear:false ~push:false ~rd:0 ~will_set:false ~retired:true ~model:!model;
-       print_s [%message (hazards_to_string outputs.hazards : string)];
-       (* Random push/retire/clear traffic bounded to at most 4 in flight. *)
-       Random.init 42;
-       for _ = 1 to 1000 do
-         let clear = Random.int 100 < 3 in
-         let retired = (not clear) && List.length !model > 0 && Random.int 2 = 0 in
-         let can_push =
-           (not clear) && (List.length !model < 4 || retired)
-         in
-         let push = can_push && Random.int 2 = 0 in
-         let rd = Random.int 32 in
-         let will_set = Random.bool () in
-         model := cycle sim ~clear ~push ~rd ~will_set ~retired ~model:!model
-       done;
-       print_endline "random traffic matched");
+    let model = ref [] in
+    model
+    := cycle sim ~clear:false ~push:true ~rd:1 ~will_set:true ~retired:false ~model:!model;
+    model
+    := cycle
+         sim
+         ~clear:false
+         ~push:false
+         ~rd:0
+         ~will_set:false
+         ~retired:false
+         ~model:!model;
+    model
+    := cycle
+         sim
+         ~clear:false
+         ~push:false
+         ~rd:0
+         ~will_set:false
+         ~retired:true
+         ~model:!model;
+    (* Push three entries, then drain them with no further pushes. *)
+    model
+    := cycle sim ~clear:false ~push:true ~rd:2 ~will_set:true ~retired:false ~model:!model;
+    model
+    := cycle sim ~clear:false ~push:true ~rd:3 ~will_set:true ~retired:false ~model:!model;
+    model
+    := cycle sim ~clear:false ~push:true ~rd:4 ~will_set:true ~retired:false ~model:!model;
+    let outputs : Bits.t ref Test_machine.O.t = Cyclesim.outputs sim in
+    print_s [%message (hazards_to_string outputs.hazards : string)];
+    model
+    := cycle
+         sim
+         ~clear:false
+         ~push:false
+         ~rd:0
+         ~will_set:false
+         ~retired:true
+         ~model:!model;
+    print_s [%message (hazards_to_string outputs.hazards : string)];
+    model
+    := cycle
+         sim
+         ~clear:false
+         ~push:false
+         ~rd:0
+         ~will_set:false
+         ~retired:true
+         ~model:!model;
+    model
+    := cycle
+         sim
+         ~clear:false
+         ~push:false
+         ~rd:0
+         ~will_set:false
+         ~retired:true
+         ~model:!model;
+    print_s [%message (hazards_to_string outputs.hazards : string)];
+    (* Random push/retire/clear traffic bounded to at most 4 in flight. *)
+    Random.init 42;
+    for _ = 1 to 1000 do
+      let clear = Random.int 100 < 3 in
+      let retired = (not clear) && List.length !model > 0 && Random.int 2 = 0 in
+      let can_push = (not clear) && (List.length !model < 4 || retired) in
+      let push = can_push && Random.int 2 = 0 in
+      let rd = Random.int 32 in
+      let will_set = Random.bool () in
+      model := cycle sim ~clear ~push ~rd ~will_set ~retired ~model:!model
+    done;
+    print_endline "random traffic matched");
   [%expect
     {|
     ("hazards_to_string outputs.hazards" 2:1,3:1,4:1)
