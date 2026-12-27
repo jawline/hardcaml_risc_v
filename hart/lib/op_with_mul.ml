@@ -38,8 +38,8 @@ module Make (Hart_config : Hart_config_intf.S) = struct
     let%hw busy = wire 1 in
     let%hw start = i.valid &: i.is_muldiv &: ~:busy in
     let%hw valid = reg spec start in
-    let%hw lhs = reg spec_no_clear lhs in
-    let%hw rhs = reg spec_no_clear rhs in
+    let%hw lhs = reg ~enable:start spec_no_clear lhs in
+    let%hw rhs = reg ~enable:start spec_no_clear rhs in
     let%hw.Funct3.Muldiv.Onehot.Of_signal cached_op =
       Funct3.Muldiv.Onehot.Of_signal.reg ~enable:start spec_no_clear i.muldiv_op
     in

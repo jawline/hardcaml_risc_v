@@ -25,15 +25,6 @@ module Make (Hart_config : Hart_config_intf.S) = struct
   end
 
   let create (_scope : Scope.t) ({ I.pc; op; lhs; rhs; branch_offset } : _ I.t) =
-    let branch_when ~key ~f =
-      [ { With_valid.valid = Funct3.Branch.Onehot.valid op key &: f lhs rhs
-        ; value = pc +: branch_offset
-        }
-      ; { With_valid.valid = Funct3.Branch.Onehot.valid op key &: ~:(f lhs rhs)
-        ; value = pc +:. 4
-        }
-      ]
-    in
     let conditions =
       [ Funct3.Branch.Beq, ( ==: )
       ; Funct3.Branch.Bne, ( <>: )
@@ -43,15 +34,15 @@ module Make (Hart_config : Hart_config_intf.S) = struct
       ; Funct3.Branch.Bgeu, ( >=: )
       ]
     in
-    let all_options_with_valid =
-      List.concat_map conditions ~f:(fun (key, f) -> branch_when ~key ~f)
-    in
     let branch =
       List.map conditions ~f:(fun (key, f) ->
         Funct3.Branch.Onehot.valid op key &: f lhs rhs)
       |> List.reduce_exn ~f:( |: )
     in
-    { O.new_pc = onehot_select all_options_with_valid; branch }
+    let target_pc = pc +: branch_offset in
+    let fallthrough_pc = pc +:. 4 in
+    let next_pc = mux2 branch target_pc fallthrough_pc in
+    { O.new_pc = next_pc; branch }
   ;;
 
   let hierarchical (scope : Scope.t) (input : Signal.t I.t) =
