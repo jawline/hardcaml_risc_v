@@ -39,8 +39,12 @@ module Make (Hart_config : Hart_config_intf.S) = struct
         Funct3.Branch.Onehot.valid op key &: f lhs rhs)
       |> List.reduce_exn ~f:( |: )
     in
-    let target_pc = pc +: branch_offset in
-    let fallthrough_pc = pc +:. 4 in
+    let keep signal =
+      Signal.add_attribute signal (Rtl_attribute.Vivado.dont_touch true)
+    in
+    (* We keep to avoid vivado incorrectly optimizing into pc + (0 | 4) *)
+    let target_pc = keep (pc +: branch_offset) in
+    let fallthrough_pc = keep (pc +:. 4) in
     let next_pc = mux2 branch target_pc fallthrough_pc in
     { O.new_pc = next_pc; branch }
   ;;

@@ -9,10 +9,8 @@ module Make
     (Registers : Registers_intf.S) =
 struct
   let register_width = Register_width.bits Hart_config.register_width
-  let fetch_queue_capacity = 4
-  let max_outstanding_requests = 4
-  let pending_queue_capacity = max_outstanding_requests
-  let counter_width = 8
+  let max_queued_instructions = 4
+  let counter_width = address_bits_for (max_queued_instructions + 1)
 
   module I = struct
     type 'a t =
@@ -36,92 +34,114 @@ struct
     [@@deriving hardcaml]
   end
 
+  let create_fifo = Fifo.create ~showahead:true () ~capacity:max_queued_instructions
+
+  let create_counter ~(clocking : Signal.t Clocking.t) ~width ~inc ~dec =
+    let inc = uextend ~width inc in
+    let dec = uextend ~width dec in
+    Clocking.reg_fb clocking ~width ~clear_to:(zero width) ~f:(fun count ->
+      count +: inc -: dec |> sel_bottom ~width)
+  ;;
+
+  let request_valid ~clear ~occupied ~in_flight =
+    ~:clear
+    &: (occupied <:. max_queued_instructions)
+    &: (in_flight <:. max_queued_instructions)
+  ;;
+
+  let next_fetch_pc
+        ~clear
+        ~(registers : Signal.t Registers.For_writeback.t)
+        ~request_accepted
+        ~fetch_pc
+    =
+    mux2 clear registers.pc (mux2 request_accepted (fetch_pc +:. 4) fetch_pc)
+  ;;
+
+  let classify_response ~discard_count ~pending_empty ~response_valid =
+    let stale = response_valid &: (discard_count <>:. 0) in
+    let live = response_valid &: ~:stale &: ~:pending_empty in
+    stale, live
+  ;;
+
+  let next_discard_count
+        ~clear
+        ~in_flight
+        ~discard_count
+        ~stale_response
+        ~response_consumes
+    =
+    let discard_normal = mux2 stale_response (discard_count -:. 1) discard_count in
+    let in_flight_after_response = mux2 response_consumes (in_flight -:. 1) in_flight in
+    mux2 clear in_flight_after_response discard_normal
+  ;;
+
   let create
         (scope : Scope.t)
         ({ I.clock; clear; registers; rd; read_bus; read_response } : _ I.t)
     =
-    let reg_spec_with_clear = Clocking.to_spec clock in
-    let reg_spec_no_clear = Clocking.to_spec_no_clear clock in
-    let%hw fetch_pc = wire register_width in
-    let%hw recovering = wire 1 in
-    let%hw response_valid = read_response.valid in
-    let%hw request_accepted = wire 1 in
-    let%hw request_pc_rd = wire 1 in
-    let%hw queue_wr = wire 1 in
-    (* PCs of accepted requests, in the order the memory controller will
-       respond to them. *)
-    let%hw request_pc = mux2 recovering registers.pc fetch_pc in
-    let request_pc_fifo =
-      Fifo.create
-        ~showahead:true
-        ~clock:clock.clock
-        ~clear
-        ~capacity:pending_queue_capacity
-        ~wr:request_accepted
-        ~d:request_pc
-        ~rd:request_pc_rd
-        ()
+    let pipeline_clock = Clocking.add_clear clock clear in
+    let%hw occupied = wire counter_width in
+    let%hw in_flight = wire counter_width in
+    let%hw discard_count = wire counter_width in
+    let request_valid = request_valid ~clear ~occupied ~in_flight in
+    let request_accepted = request_valid &: read_bus.ready in
+    let fetch_pc =
+      Clocking.reg_fb_no_clear clock ~width:register_width ~f:(fun fetch_pc ->
+        next_fetch_pc ~clear ~registers ~request_accepted ~fetch_pc)
     in
-    let fetch_fifo =
-      Fifo.create
-        ~showahead:true
+    (* ---- Response classification and response FIFOs ---- *)
+    let pending_empty = wire 1 in
+    let stale_response, live_response =
+      classify_response ~discard_count ~pending_empty ~response_valid:read_response.valid
+    in
+    let response_consumes = stale_response |: live_response in
+    let response_write = live_response &: ~:clear in
+    let request_pc_fifo =
+      create_fifo
         ~clock:clock.clock
         ~clear
-        ~capacity:fetch_queue_capacity
-        ~wr:queue_wr
+        ~wr:request_accepted
+        ~rd:response_write
+        ~d:fetch_pc
+    in
+    pending_empty <-- request_pc_fifo.empty;
+    let fetch_fifo =
+      create_fifo
+        ~clock:clock.clock
+        ~clear
+        ~wr:response_write
+        ~rd
         ~d:
           (concat_msb
              [ request_pc_fifo.q; sel_bottom ~width:32 read_response.value.read_data ])
-        ~rd
-        ()
     in
-    let%hw pending_empty = request_pc_fifo.empty in
-    let%hw pending_used = uresize ~width:counter_width request_pc_fifo.used in
-    let%hw instr_empty = fetch_fifo.empty in
-    let%hw instr_used = uresize ~width:counter_width fetch_fifo.used in
-    let%hw discard_count = wire counter_width in
-    (* Responses arrive in order. If there are stale responses left over from
-       a clear, consume those before pairing responses with the current
-       pending request PCs. *)
-    let%hw stale_pending = discard_count <>:. 0 in
-    let%hw stale_response = response_valid &: stale_pending in
-    let%hw pending_response = response_valid &: ~:stale_pending &: ~:pending_empty in
-    let%hw response_consumes = stale_response |: pending_response in
-    queue_wr <-- (pending_response &: ~:clear);
-    request_pc_rd <-- (pending_response &: ~:clear);
-    (* On clear, every request still in flight (both already-stale responses
-       and requests from the current path) becomes stale. A response arriving
-       in the same cycle is consumed/dropped now. *)
-    let%hw total_inflight = discard_count +: pending_used in
-    let%hw total_minus_response =
-      total_inflight -: uextend ~width:counter_width response_consumes
+    let instr_empty = fetch_fifo.empty in
+    let rd_effective = rd &: ~:instr_empty in
+    occupied
+    <-- create_counter
+          ~clocking:pipeline_clock
+          ~width:counter_width
+          ~inc:request_accepted
+          ~dec:rd_effective;
+    in_flight
+    <-- create_counter
+          ~clocking:clock
+          ~width:counter_width
+          ~inc:request_accepted
+          ~dec:read_response.valid;
+    let discard_next =
+      next_discard_count
+        ~clear
+        ~in_flight
+        ~discard_count
+        ~stale_response
+        ~response_consumes
     in
-    let%hw discard_normal = mux2 stale_response (discard_count -:. 1) discard_count in
-    let%hw discard_next = mux2 clear total_minus_response discard_normal in
-    discard_count <-- reg reg_spec_with_clear discard_next;
-    (* Look ahead by issuing new reads while earlier responses are still in
-       flight. Bound both the fetch queue occupancy and the total number of
-       outstanding memory requests so neither FIFO can overflow and stale
-       responses remain bounded. *)
-    let%hw rd_effective = rd &: ~:instr_empty in
-    let%hw new_path_total = instr_used +: pending_used in
-    let%hw new_path_after_rd =
-      new_path_total -: uextend ~width:counter_width rd_effective
-    in
-    let%hw request_valid =
-      ~:clear
-      &: ~:(request_pc_fifo.full)
-      &: (new_path_after_rd <:. fetch_queue_capacity)
-      &: (total_minus_response <:. max_outstanding_requests)
-    in
-    request_accepted <-- (request_valid &: read_bus.ready);
-    let%hw fetch_pc_next = mux2 request_accepted (request_pc +:. 4) fetch_pc in
-    fetch_pc <-- reg ~clear reg_spec_no_clear fetch_pc_next;
-    recovering
-    <-- reg reg_spec_no_clear (mux2 clear vdd (mux2 request_accepted gnd recovering));
+    discard_count <-- Clocking.reg clock ~clear_to:(zero counter_width) discard_next;
     { O.read_bus =
         { Memory.Read_bus.Source.valid = request_valid
-        ; data = { address = (Memory.byte_address_to_memory_address request_pc).value }
+        ; data = { address = (Memory.byte_address_to_memory_address fetch_pc).value }
         }
     ; instruction = sel_bottom ~width:32 fetch_fifo.q
     ; pc = drop_bottom ~width:32 fetch_fifo.q
