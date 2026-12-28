@@ -45,7 +45,7 @@ module Test_machine = struct
       Fetch.hierarchical
         scope
         { Fetch.I.clock = { clock; clear }
-        ; clear
+        ; pipeline_clear = clear
         ; registers
         ; rd
         ; read_bus = Read_bus.Dest.Of_always.value read_bus

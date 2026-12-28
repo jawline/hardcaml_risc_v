@@ -121,7 +121,7 @@ struct
       Fetch.hierarchical
         scope
         { Fetch.I.clock = i.clock
-        ; clear = pipeline_clear
+        ; pipeline_clear
         ; registers = i.registers
         ; rd = fetch_rd
         ; read_bus = i.read_instruction
