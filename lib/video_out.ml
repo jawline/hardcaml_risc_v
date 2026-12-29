@@ -55,8 +55,7 @@ module Make (Memory : Memory_bus_intf.S) = struct
     (* TODO: Rather than pre-fetching here it would be a lot more efficient in
        memory to pre-fetch words in the framebuffer expander. *)
     let pixel_buffer =
-      Fifo.create
-        ~showahead:true
+      Fifo.create_showahead_with_extra_reg
         ~clock:i.clock.clock
         ~clear:(i.clock.clear |: video_signals.next_frame)
         ~capacity:4096

@@ -101,62 +101,68 @@ wire        axi_rvalid;
 wire        axi_rready; // Master to Slave
 
 // --- CPU Instantiation ---
+wire uart_rx_valid;
+
 top cpu (
-    .hart_clock$clock(hart_clock),
-    .hart_clock$clear(clear),
-    .dma_clock$clock(hart_clock),
-    .dma_clock$clear(clear),
-    .memory_clock$clock(hart_clock),
-    .memory_clock$clear(clear),
-    .video_clock$clock(hart_clock),
-    .video_clock$clear(clear),
+    .hart_clock_clock(hart_clock),
+    .hart_clock_clear(clear),
+    .dma_clock_clock(hart_clock),
+    .dma_clock_clear(clear),
+    .memory_clock_clock(hart_clock),
+    .memory_clock_clear(clear),
+    .video_clock_clock(hart_clock),
+    .video_clock_clear(clear),
     .uart_rx(uart_rx),
 
     // Read Responses (Inputs to CPU)
-    .axi_i$memory$ARREADY(axi_ready_r),
-    .axi_i$memory$RLAST  (axi_rlast),
-    .axi_i$memory$RRESP  (axi_rresp),
-    .axi_i$memory$RDATA  (axi_rdata),
-    .axi_i$memory$RID    (axi_rid),
-    .axi_i$memory$RVALID (axi_rvalid),
+    .axi_i_memory_ARREADY(axi_ready_r),
+    .axi_i_memory_RLAST  (axi_rlast),
+    .axi_i_memory_RRESP  (axi_rresp),
+    .axi_i_memory_RDATA  (axi_rdata),
+    .axi_i_memory_RID    (axi_rid),
+    .axi_i_memory_RVALID (axi_rvalid),
 
     // Write Responses (Inputs to CPU)
-    .axi_i$memory$BRESP  (axi_bresp),
-    .axi_i$memory$BID    (axi_bid),
-    .axi_i$memory$WREADY (axi_wready),
-    .axi_i$memory$AWREADY(axi_ready_w),
-    .axi_i$memory$BVALID (axi_bvalid),
+    .axi_i_memory_BRESP  (axi_bresp),
+    .axi_i_memory_BID    (axi_bid),
+    .axi_i_memory_WREADY (axi_wready),
+    .axi_i_memory_AWREADY(axi_ready_w),
+    .axi_i_memory_BVALID (axi_bvalid),
     
     // Write Requests (Outputs from CPU)
-    .axi_o$memory$WVALID  (axi_wvalid),
-    .axi_o$memory$AWVALID (axi_valid_w),
-    .axi_o$memory$AWID    (axi_id_w),
-    .axi_o$memory$AWADDR  (axi_addr_w),
-    .axi_o$memory$WDATA   (axi_wdata),
-    .axi_o$memory$AWLEN   (axi_len_w),
-    .axi_o$memory$AWSIZE  (axi_size_w),
-    .axi_o$memory$AWBURST (axi_burst_w),
-    .axi_o$memory$WSTRB   (axi_wstrb),
-    .axi_o$memory$WLAST   (axi_wlast),
-    .axi_o$memory$BREADY  (axi_bready),
+    .axi_o_memory_WVALID  (axi_wvalid),
+    .axi_o_memory_AWVALID (axi_valid_w),
+    .axi_o_memory_AWID    (axi_id_w),
+    .axi_o_memory_AWADDR  (axi_addr_w),
+    .axi_o_memory_WDATA   (axi_wdata),
+    .axi_o_memory_AWLEN   (axi_len_w),
+    .axi_o_memory_AWSIZE  (axi_size_w),
+    .axi_o_memory_AWBURST (axi_burst_w),
+    .axi_o_memory_WSTRB   (axi_wstrb),
+    .axi_o_memory_WLAST   (axi_wlast),
+    .axi_o_memory_BREADY  (axi_bready),
 
     // Read Requests (Outputs from CPU)
-    .axi_o$memory$ARVALID (axi_valid_r),
-    .axi_o$memory$ARID    (axi_id_r),
-    .axi_o$memory$ARADDR  (axi_addr_r),
-    .axi_o$memory$ARLEN   (axi_len_r),
-    .axi_o$memory$ARSIZE  (axi_size_r),
-    .axi_o$memory$ARBURST (axi_burst_r),
-    .axi_o$memory$RREADY  (axi_rready)
+    .axi_o_memory_ARVALID (axi_valid_r),
+    .axi_o_memory_ARID    (axi_id_r),
+    .axi_o_memory_ARADDR  (axi_addr_r),
+    .axi_o_memory_ARLEN   (axi_len_r),
+    .axi_o_memory_ARSIZE  (axi_size_r),
+    .axi_o_memory_ARBURST (axi_burst_r),
+    .axi_o_memory_RREADY  (axi_rready),
+
+    // Video / UART outputs
+    .uart_tx                                  (uart_tx),
+    .uart_rx_valid                             (uart_rx_valid),
+    .video_out_video_data$vdata                (vout_data),
+    .video_out_video_signals$video_clock       (vout_clk),
+    .video_out_video_signals$video_active      (vout_de),
+    .video_out_video_signals$v_sync            (vout_vs),
+    .video_out_video_signals$h_sync            (vout_hs)
 );
 
-assign uart_tx = cpu.uart_tx;
-
-assign vout_clk = cpu.video_out$video_signals$video_clock;
-assign vout_data = cpu.video_out$video_data$vdata;
-assign vout_hs = cpu.video_out$video_signals$h_sync;
-assign vout_vs = cpu.video_out$video_signals$v_sync;
-assign vout_de = cpu.video_out$video_signals$video_active;
+// Unused top-level outputs (register file debug, next-frame pulse and the
+// exposed video memory-request debug port) are intentionally left unconnected.
 
 // Memory instantiation
 ddr3 u_ddr3 (
@@ -264,7 +270,7 @@ assign clear = ~init_calib_complete;
 
 assign led1 = rst_n;
 assign led2 = ~uart_rx;
-assign led3 = ~cpu.uart_rx_valid;
+assign led3 = ~uart_rx_valid;
 
 assign hdmi_nreset = locked;
 
