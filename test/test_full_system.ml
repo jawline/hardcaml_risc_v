@@ -1142,7 +1142,7 @@ module Cpu_with_dma_memory =
       end
     end)
     (struct
-      let capacity_in_bytes = 128
+      let capacity_in_bytes = 65536
     end)
     (struct
       let dma_domain = clock_domain_cpu
@@ -1155,10 +1155,10 @@ module Cpu_with_dma_memory =
         Some
           (module struct
             let line_width = 8
-            let num_cache_lines = 8
+            let num_cache_lines = 1024
             let register_responses = true
             let register_axi_requests = true
-            let num_ways = 4
+            let num_ways = 2
           end : System_intf.Cache_config)
       ;;
 
@@ -1271,12 +1271,14 @@ module With_dma_ram = struct
       send_bits sim whole_packet
     ;;
 
-    let test_and_registers ?(cycles = cycles_per_trial) ~instructions sim =
+    let test_and_registers ?(cycles = 4000) ~instructions sim =
       let sim, _, _ = sim in
       let inputs : _ With_transmitter.I.t = Cyclesim.inputs sim in
       (* Send a clear signal to initialize any CPU IO controller state back to
          default so we're ready to receive. *)
       clear_registers ~inputs sim;
+      (* Wait for the cache power-on flush to finish before sending the program. *)
+      Cyclesim.cycle ~n:2000 sim;
       send_dma_message
         ~address:0
         ~packet:
@@ -1362,7 +1364,7 @@ module With_dma_ram = struct
   let%expect_test "read the unpriveleged CSR counters (cycle, time in ns, instret)" =
     let sim = create_sim "test_csr" in
     test
-      ~cycles:100
+      ~cycles:4000
       ~instructions:
         [ system ~funct3:Funct3.System.Csrrs ~rs1:0 ~rd:1 0xC00
         ; system ~funct3:Funct3.System.Csrrs ~rs1:0 ~rd:2 0xC01
@@ -1376,9 +1378,103 @@ module With_dma_ram = struct
     [%expect
       {|
       ("PC: " 24 REG:
-       (0 27 15000000 1 34 18000000 4 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
-        0 0))
+       (0 2060 1031500000 1 2067 1034500000 4 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+        0 0 0 0 0 0))
       |}]
   ;;
+
+  let%expect_test "fread max_bytes sequence" =
+    (* Scramble all 1024 cache lines, then mirror the caller setup and fread
+       prologue/body for the failing doom sequence:
+       taken BGEU followed by MUL, stack store, and immediate stack reload.
+       fread is a real function in doom (0x490f4, called from W_StdC_Read). *)
+    let sim = create_sim "fread_max_bytes" in
+    Core.protect
+      ~finally:(fun () -> M.finalize_sim sim)
+      ~f:(fun () ->
+        let _pc, registers =
+          M.test_and_registers
+            ~cycles:300_000
+            ~instructions:
+              (* Scramble: fill every data-cache line with a dirty full line. *)
+              [ op_imm ~funct3:Funct3.Op.Add_or_sub ~rs1:0 ~rd:5 ~immediate:256
+                (* start at line 8, past the program *)
+              ; op_imm ~funct3:Funct3.Op.Add_or_sub ~rs1:0 ~rd:6 ~immediate:1024
+                (* number of cache lines *)
+              ; op_imm ~funct3:Funct3.Op.Add_or_sub ~rs1:0 ~rd:7 ~immediate:1445
+                (* arbitrary data *)
+              ; (* loop: write a full 32-byte line, then advance *)
+                store ~funct3:Funct3.Store.Sw ~rs1:5 ~rs2:7 ~immediate:0
+              ; store ~funct3:Funct3.Store.Sw ~rs1:5 ~rs2:7 ~immediate:4
+              ; store ~funct3:Funct3.Store.Sw ~rs1:5 ~rs2:7 ~immediate:8
+              ; store ~funct3:Funct3.Store.Sw ~rs1:5 ~rs2:7 ~immediate:12
+              ; store ~funct3:Funct3.Store.Sw ~rs1:5 ~rs2:7 ~immediate:16
+              ; store ~funct3:Funct3.Store.Sw ~rs1:5 ~rs2:7 ~immediate:20
+              ; store ~funct3:Funct3.Store.Sw ~rs1:5 ~rs2:7 ~immediate:24
+              ; store ~funct3:Funct3.Store.Sw ~rs1:5 ~rs2:7 ~immediate:28
+              ; op_imm ~funct3:Funct3.Op.Add_or_sub ~rs1:5 ~rd:5 ~immediate:32
+              ; op_imm ~funct3:Funct3.Op.Add_or_sub ~rs1:6 ~rd:6 ~immediate:(-1)
+              ; branch ~funct3:Funct3.Branch.Bne ~rs1:6 ~rs2:0 ~offset:(-40)
+              ; (* Caller setup leading to the fread call (W_StdC_Read). *)
+                op_imm ~funct3:Funct3.Op.Add_or_sub ~rs1:0 ~rd:2 ~immediate:132
+              ; op_imm ~funct3:Funct3.Op.Sll ~rs1:2 ~rd:2 ~immediate:8
+              ; op_imm ~funct3:Funct3.Op.Add_or_sub ~rs1:2 ~rd:2 ~immediate:48
+                (* sp = 0x8430 = 33792 + 48, line 1056: misses the scrambled lines *)
+              ; op_imm ~funct3:Funct3.Op.Add_or_sub ~rs1:0 ~rd:10 ~immediate:1200
+                (* a0: buffer *)
+              ; op_imm ~funct3:Funct3.Op.Add_or_sub ~rs1:0 ~rd:11 ~immediate:1
+                (* a1: size *)
+              ; op_imm ~funct3:Funct3.Op.Add_or_sub ~rs1:0 ~rd:12 ~immediate:12
+                (* a2: nmemb *)
+              ; op_imm ~funct3:Funct3.Op.Add_or_sub ~rs1:0 ~rd:13 ~immediate:256
+                (* a3: stream *)
+              ; jal ~rd:1 ~offset:4 (* call fread *)
+              ; (* fread prologue. *)
+                op_imm ~funct3:Funct3.Op.Add_or_sub ~rs1:2 ~rd:2 ~immediate:(-48)
+              ; store ~funct3:Funct3.Store.Sw ~rs1:2 ~rs2:1 ~immediate:44
+              ; store ~funct3:Funct3.Store.Sw ~rs1:2 ~rs2:10 ~immediate:12
+              ; store ~funct3:Funct3.Store.Sw ~rs1:2 ~rs2:11 ~immediate:8
+              ; store ~funct3:Funct3.Store.Sw ~rs1:2 ~rs2:12 ~immediate:4
+              ; store ~funct3:Funct3.Store.Sw ~rs1:2 ~rs2:13 ~immediate:0
+              ; (* Mock the divide/clamp result for max_chunks (12). *)
+                load ~funct3:Funct3.Load.Lw ~rs1:2 ~rd:5 ~immediate:4
+              ; store ~funct3:Funct3.Store.Sw ~rs1:2 ~rs2:5 ~immediate:28
+              ; (* lw a4, 28(sp) *)
+                load ~funct3:Funct3.Load.Lw ~rs1:2 ~rd:6 ~immediate:28
+              ; (* lw a5, 4(sp) *)
+                load ~funct3:Funct3.Load.Lw ~rs1:2 ~rd:7 ~immediate:4
+              ; branch
+                  ~funct3:Funct3.Branch.Bgeu
+                  ~rs1:7
+                  ~rs2:6
+                  ~offset:12
+                (* taken: skip fall-through *)
+              ; (* fall-through: lw a5, 4(sp); sw a5, 28(sp) *)
+                load ~funct3:Funct3.Load.Lw ~rs1:2 ~rd:7 ~immediate:4
+              ; store ~funct3:Funct3.Store.Sw ~rs1:2 ~rs2:7 ~immediate:28
+              ; (* lw a4, 28(sp) *)
+                load ~funct3:Funct3.Load.Lw ~rs1:2 ~rd:6 ~immediate:28
+              ; (* lw a5, 8(sp) *)
+                load ~funct3:Funct3.Load.Lw ~rs1:2 ~rd:7 ~immediate:8
+              ; (* mul a5, a4, a5 *)
+                muldiv ~funct3:Funct3.Muldiv.Mul ~rs1:6 ~rs2:7 ~rd:8
+              ; (* sw a5, 24(sp) *)
+                store ~funct3:Funct3.Store.Sw ~rs1:2 ~rs2:8 ~immediate:24
+              ; (* lw a4, 24(sp) *)
+                load ~funct3:Funct3.Load.Lw ~rs1:2 ~rd:9 ~immediate:24
+              ]
+            sim
+        in
+        let max_bytes = List.nth_exn registers 9 in
+        if max_bytes <> 12
+        then (
+          M.print_ram sim;
+          raise_s
+            [%message
+              "fread max_bytes sequence failed"
+                (max_bytes : int)
+                (registers : int list)]));
+    [%expect {| |}]
+  ;
 end
 (* TODO: Add discrete SH and SB quickcheck tests along with LH and LW since they are paired it is easy to break them both at the same time. *)

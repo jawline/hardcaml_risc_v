@@ -13,7 +13,10 @@ struct
     let open General_config in
     match include_instruction_cache, include_data_cache with
     | Some (module Config : System_intf.Cache_config), _
-    | _, Some (module Config : System_intf.Cache_config) -> Config.line_width * 32
+    | _, Some (module Config : System_intf.Cache_config) ->
+      (* Keep the AXI data width at 128 bits to match the Alinx memory
+         interface, even when a cache line is wider than one beat. *)
+      Int.min (Config.line_width * 32) 128
     | None, None -> 32
   ;;
 
