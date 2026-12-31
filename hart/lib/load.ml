@@ -11,6 +11,7 @@ module Make (Hart_config : Hart_config_intf.S) (Memory : Memory_bus_intf.S) = st
   module I = struct
     type 'a t =
       { clock : 'a Clocking.t
+      ; pipeline_clear : 'a
       ; enable : 'a
       ; op : 'a Funct3.Load.Onehot.t
       ; address : 'a [@bits register_width]
@@ -46,8 +47,9 @@ module Make (Hart_config : Hart_config_intf.S) (Memory : Memory_bus_intf.S) = st
 
   let create
         (scope : Scope.t)
-        ({ I.clock; enable; op; address; read_bus; read_response } : _ I.t)
+        ({ I.clock; pipeline_clear; enable; op; address; read_bus; read_response } : _ I.t)
     =
+    let clock = Clocking.add_clear clock pipeline_clear in
     let reg_spec = Clocking.to_spec clock in
     let reg_spec_no_clear = Clocking.to_spec_no_clear clock in
     let%hw.State_machine current_state = State_machine.create (module State) reg_spec in

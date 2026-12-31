@@ -11,6 +11,7 @@ module Make
   module I : sig
     type 'a t =
       { clock : 'a Clocking.t
+      ; pipeline_clear : 'a
       ; instruction : 'a Decoded_instruction.With_valid.t
       ; transaction : 'a Transaction.t
       ; error : 'a

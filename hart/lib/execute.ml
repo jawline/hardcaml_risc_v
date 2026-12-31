@@ -19,6 +19,7 @@ struct
   module I = struct
     type 'a t =
       { clock : 'a Clocking.t
+      ; pipeline_clear : 'a
       ; instruction : 'a Decoded_instruction.With_valid.t
       }
     [@@deriving hardcaml ~rtlmangle:"$" ~rtlprefix:"input$"]
@@ -44,6 +45,7 @@ struct
   let op_instructions
         ~valid
         ~clock
+        ~pipeline_clear
         ~pc
         scope
         ({ opcode; argument_1; argument_2; alu_operation; muldiv_operation; is_muldiv; _ } :
@@ -57,6 +59,7 @@ struct
           Op_with_mul.hierarchical
             scope
             { Op_with_mul.I.clock
+            ; pipeline_clear
             ; valid = alu_input
             ; alu_op = alu_operation
             ; muldiv_op = Option.value_exn muldiv_operation
@@ -162,8 +165,8 @@ struct
     }
   ;;
 
-  let instruction_table ~clock ~valid ~pc input_instruction scope =
-    ( op_instructions ~clock ~valid ~pc scope input_instruction
+  let instruction_table ~clock ~pipeline_clear ~valid ~pc input_instruction scope =
+    ( op_instructions ~clock ~pipeline_clear ~valid ~pc scope input_instruction
     , assign_pc_sum_of_arguments ~valid input_instruction scope
     , branch_instruction ~valid input_instruction scope
     , pass_through_instruction ~valid input_instruction scope )
@@ -181,10 +184,11 @@ struct
     { o with instruction = { With_valid.valid; value = o.instruction.value } }
   ;;
 
-  let output_clear (i : _ I.t) = i.clock.clear
+  let output_clear (i : _ I.t) = i.clock.clear |: i.pipeline_clear
   let output_reg_enable (_ : _ O.t) = vdd
 
-  let create scope ({ I.clock; instruction } : _ I.t) =
+  let create scope ({ I.clock; pipeline_clear; instruction } : _ I.t) =
+    let stage_clock = Clocking.add_clear clock pipeline_clear in
     let valid = instruction.valid in
     let input_instruction = instruction.value in
     let%hw mul_start =
@@ -199,12 +203,12 @@ struct
     let cached_instruction =
       Decoded_instruction.Of_signal.reg
         ~enable:mul_start
-        (Clocking.to_spec_no_clear clock)
+        (Clocking.to_spec_no_clear stage_clock)
         input_instruction
     in
     let pc = mux2 mul_pending cached_instruction.pc input_instruction.pc in
     let alu_output, assign_output, branch_output, pass_through_output =
-      instruction_table ~clock ~valid ~pc input_instruction scope
+      instruction_table ~clock ~pipeline_clear ~valid ~pc input_instruction scope
     in
     let alu_valid = Opcode_output.valid alu_output in
     let assign_valid = Opcode_output.valid assign_output in
@@ -225,7 +229,7 @@ struct
     in
     mul_pending
     <-- reg
-          (Clocking.to_spec clock)
+          (Clocking.to_spec stage_clock)
           (mux2 mul_start vdd (mul_pending &: ~:executed_valid));
     { O.instruction =
         { With_valid.valid = executed_valid |: pass_through_valid

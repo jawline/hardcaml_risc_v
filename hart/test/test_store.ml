@@ -46,6 +46,7 @@ module Test_machine = struct
       Store.hierarchical
         scope
         { Store.I.clock = { clock; clear }
+        ; pipeline_clear = clear
         ; enable
         ; op =
             (let test_funct3 op = funct3 ==:. Funct3.Store.to_int op in

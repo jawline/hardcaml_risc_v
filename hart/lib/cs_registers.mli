@@ -16,6 +16,7 @@ module Make (Hart_config : Hart_config_intf.S) : sig
   module I : sig
     type 'a t =
       { clock : 'a Clocking.t
+      ; pipeline_clear : 'a
       ; enable : 'a
       ; is_write : 'a
       ; address : 'a [@bits 12]

@@ -18,6 +18,7 @@ end
 module I = struct
   type 'a t =
     { clock : 'a Clocking.t
+    ; pipeline_clear : 'a
     ; input : 'a Entry.With_valid.t
     ; retired : 'a
     }
@@ -28,7 +29,8 @@ module O = struct
   type 'a t = { hazards : 'a Entry.t list }
 end
 
-let create ~pipeline_length ({ I.clock; input; retired } : _ I.t) =
+let create ~pipeline_length ({ I.clock; pipeline_clear; input; retired } : _ I.t) =
+  let clock = Clocking.add_clear clock pipeline_clear in
   let spec = Clocking.to_spec clock in
   let push = input.valid in
   let count_width = address_bits_for (pipeline_length + 1) in

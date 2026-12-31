@@ -30,6 +30,8 @@ module Make
       ; uart_tx : 'a option
       ; uart_rx_valid : 'a option
       ; video_out : 'a Video_out_with_memory.O.t option
+      ; instruction_cache : 'a Shared_access_ports_intf.Debug.t
+      ; data_cache : 'a Shared_access_ports_intf.Debug.t
       }
     [@@deriving hardcaml]
   end

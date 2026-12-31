@@ -10,6 +10,7 @@ module Make (Hart_config : Hart_config_intf.S) = struct
   module I = struct
     type 'a t =
       { clock : 'a Clocking.t
+      ; pipeline_clear : 'a
       ; valid : 'a
       ; alu_op : 'a Alu_operation.Onehot.t
       ; muldiv_op : 'a Funct3.Muldiv.Onehot.t
@@ -33,8 +34,9 @@ module Make (Hart_config : Hart_config_intf.S) = struct
     end)
 
   let partial_product_and_accumulate ~lhs ~rhs scope (i : _ I.t) =
-    let spec = Clocking.to_spec i.clock in
-    let spec_no_clear = Clocking.to_spec_no_clear i.clock in
+    let clock = Clocking.add_clear i.clock i.pipeline_clear in
+    let spec = Clocking.to_spec clock in
+    let spec_no_clear = Clocking.to_spec_no_clear clock in
     let%hw busy = wire 1 in
     let%hw start = i.valid &: i.is_muldiv &: ~:busy in
     let%hw valid = reg spec start in
@@ -46,7 +48,12 @@ module Make (Hart_config : Hart_config_intf.S) = struct
     let o =
       Prefix_multiplier.hierarchical
         scope
-        { Prefix_multiplier.I.clock = i.clock; valid; lhs; rhs }
+        { Prefix_multiplier.I.clock = i.clock
+        ; pipeline_clear = i.pipeline_clear
+        ; valid
+        ; lhs
+        ; rhs
+        }
     in
     busy <-- reg spec (mux2 start vdd (mux2 o.valid gnd busy));
     { O.valid = o.valid

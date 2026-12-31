@@ -26,6 +26,7 @@ module Make (M : Module) : sig
   module I : sig
     type 'a t =
       { clock : 'a Clocking.t
+      ; pipeline_clear : 'a
       ; next_ready : 'a
       ; input : 'a M.I.t
       }

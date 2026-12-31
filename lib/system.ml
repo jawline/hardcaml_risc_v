@@ -275,6 +275,8 @@ struct
       ; uart_rx_valid : 'a option [@exists include_uart_wires]
       ; video_out : 'a Video_out_with_memory.O.t option [@exists include_video_out]
       ; memory : 'a Axi4.O.t [@rtlprefix "axi_o_"]
+      ; instruction_cache : 'a Shared_access_ports_intf.Debug.t
+      ; data_cache : 'a Shared_access_ports_intf.Debug.t
       }
     [@@deriving hardcaml ~rtlmangle:"_"]
   end
@@ -769,6 +771,8 @@ struct
     ; uart_rx_valid = of_dma ~f:Dma.O.uart_rx_valid
     ; video_out = of_video_out ~f:Video_data.video_data
     ; memory = controller.memory
+    ; instruction_cache = controller.instruction_debug
+    ; data_cache = controller.data_debug
     }
   ;;
 

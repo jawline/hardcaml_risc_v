@@ -21,6 +21,7 @@ module Make (C : sig
   module I : sig
     type 'a t =
       { clock : 'a Clocking.t
+      ; pipeline_clear : 'a
       ; valid : 'a
       ; lhs : 'a
       ; rhs : 'a

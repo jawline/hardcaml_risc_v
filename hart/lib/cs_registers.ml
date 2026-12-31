@@ -6,6 +6,7 @@ module Make (Hart_config : Hart_config_intf.S) = struct
   module I = struct
     type 'a t =
       { clock : 'a Clocking.t
+      ; pipeline_clear : 'a
       ; enable : 'a
       ; is_write : 'a
       ; address : 'a [@bits 12]
@@ -27,14 +28,24 @@ module Make (Hart_config : Hart_config_intf.S) = struct
         ~initialize_registers_to
         ~clock_frequency
         scope
-        { I.clock; instret; enable; is_write; address; write_value }
+        { I.clock
+        ; pipeline_clear
+        ; instret
+        ; enable
+        ; is_write
+        ; address
+        ; write_value
+        }
     =
-    let spec = Clocking.to_spec clock in
+    (* Counters reset on system reset only; [clock.clear] is the system clear.
+       Pipeline registers clear on pipeline flushes (e.g. taken branches). *)
+    let counter_spec = Clocking.to_spec clock in
+    let read_spec = Clocking.to_spec (Clocking.add_clear clock pipeline_clear) in
     let cycle =
       reg_fb
         ~clear_to:(Signal.of_bits initialize_registers_to)
         ~initialize_to:initialize_registers_to
-        spec
+        counter_spec
         ~width:64
         ~f:(fun t -> t +:. 1)
     in
@@ -68,7 +79,7 @@ module Make (Hart_config : Hart_config_intf.S) = struct
           (reg_fb
              ~width:(address_bits_for clock_adjustment)
              ~f:(mod_counter ~max:(clock_adjustment - 1))
-             spec)
+             counter_spec)
       | None -> None
     in
     let time =
@@ -76,7 +87,7 @@ module Make (Hart_config : Hart_config_intf.S) = struct
       reg_fb
         ~clear_to:(Signal.of_bits initialize_registers_to)
         ~initialize_to:initialize_registers_to
-        spec
+        counter_spec
         ~width:64
         ~f:(fun t ->
           let result_base = t +:. ns_per_cycle in
@@ -89,7 +100,7 @@ module Make (Hart_config : Hart_config_intf.S) = struct
       reg_fb
         ~clear_to:(Signal.of_bits initialize_registers_to)
         ~initialize_to:initialize_registers_to
-        spec
+        counter_spec
         ~enable:instret
         ~width:64
         ~f:(fun t -> t +:. 1)
@@ -128,10 +139,10 @@ module Make (Hart_config : Hart_config_intf.S) = struct
             let register_io ~valid ~address ~also_write ~value =
               (* TODO: Indicate errors or fault when reading from bad address. *)
               (* Writes are ignored in this register bank. *)
-              { With_valid.valid = reg spec valid
+              { With_valid.valid = reg read_spec valid
               ; value =
                   reg
-                    spec
+                    read_spec
                     (onehot_select
                        ([ { With_valid.valid = address ==:. 0x0
                           ; value =

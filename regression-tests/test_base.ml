@@ -13,6 +13,9 @@ module Make (C : sig
     val read_latency : int
     val share_clocks : bool
     val memory_capacity : int
+    val cache_line_width : int
+    val cache_num_cache_lines : int
+    val cache_num_ways : int
   end) =
 struct
   let debug = C.debug
@@ -71,11 +74,11 @@ struct
         let include_instruction_cache =
           Some
             (module struct
-              let line_width = 8
-              let num_cache_lines = 2048
+              let line_width = C.cache_line_width
+              let num_cache_lines = C.cache_num_cache_lines
               let register_responses = true
               let register_axi_requests = true
-              let num_ways = 4
+              let num_ways = C.cache_num_ways
             end : System_intf.Cache_config)
         ;;
 
@@ -126,6 +129,9 @@ struct
         ; video_out : 'a Cpu_with_dma_memory.Video_out_with_memory.O.t
         ; registers : 'a Cpu_with_dma_memory.Registers.t list [@length 1]
         ; ready_for_next_input : 'a
+        ; instruction_cache :
+            'a Hardcaml_memory_controller.Shared_access_ports_intf.Debug.t
+        ; data_cache : 'a Hardcaml_memory_controller.Shared_access_ports_intf.Debug.t
         }
       [@@deriving sexp_of, hardcaml ~rtlmangle:"$"]
     end
@@ -136,7 +142,14 @@ struct
           scope
           { Uart_tx.I.clock = { clock; clear }; data_in_valid; data_in }
       in
-      let { Cpu_with_dma_memory.O.registers; uart_tx = cpu_uart_tx; video_out; _ } =
+      let { Cpu_with_dma_memory.O.registers
+          ; uart_tx = cpu_uart_tx
+          ; video_out
+          ; instruction_cache
+          ; data_cache
+          ; _
+          }
+        =
         Cpu_with_dma_memory.hierarchical
           ~read_latency:C.read_latency
           ~build_mode:Simulation
@@ -158,6 +171,8 @@ struct
       ; data_out
       ; video_out = Option.value_exn video_out
       ; ready_for_next_input
+      ; instruction_cache
+      ; data_cache
       }
     ;;
   end
@@ -344,17 +359,57 @@ struct
         ()
       | _ -> raise_s [%message "BUG: Unexpected number of harts"]
     in
+    let print_cache_debug
+          name
+          (d :
+            Bits.t ref
+              Hardcaml_memory_controller.Shared_access_ports_intf.Debug.t)
+      =
+      let int bits = to_int_trunc !bits in
+      print_s
+        [%message
+          "cache"
+            ~_:(name : string)
+            ~locked:(int d.locked : int)
+            ~read_ready:(int d.read_ready : int)
+            ~write_ready:(int d.write_ready : int)
+            ~awaiting_read:(int d.awaiting_read : int)
+            ~awaiting_write:(int d.awaiting_write : int)
+            ~issuing_read_request:(int d.issuing_read_request : int)
+            ~issuing_write_request:(int d.issuing_write_request : int)
+            ~read_response_finished:(int d.read_response_finished : int)
+            ~write_response_finished:(int d.write_response_finished : int)
+            ~incoming:(int d.incoming : int)
+            ~incoming_write:(int d.incoming_write : int)
+            ~incoming_need_to_write_back:(int d.incoming_need_to_write_back : int)
+            ~incoming_read_hits:(int d.incoming_read_hits : int)
+            ~incoming_write_hits:(int d.incoming_write_hits : int)
+            ~read_requests:(int d.read_requests : int)
+            ~read_responses:(int d.read_responses : int)
+            ~write_requests:(int d.write_requests : int)
+            ~write_responses:(int d.write_responses : int)
+            ~read_request_valid:(int d.read_request_valid : int)
+            ~raw_read_finishes:(int d.raw_read_finishes : int)
+            ~memory_arvalid_cycles:(int d.memory_arvalid_cycles : int)
+            ~memory_ar_handshakes:(int d.memory_ar_handshakes : int)
+            ~memory_r_beats:(int d.memory_r_beats : int)
+            ~memory_r_lasts:(int d.memory_r_lasts : int)
+            ~total_cycles:(int d.total_cycles : int)
+            ~locked_cycles:(int d.locked_cycles : int)]
+    in
     let maybe_print_state remaining_cycles =
       match print_state_every_n_cycles with
       | Some num_cycles ->
         if remaining_cycles % num_cycles = 0
         then (
           match outputs.registers with
-          | [ outputs ] ->
-            let outputs =
-              Cpu_with_dma_memory.Registers.map ~f:(fun t -> to_int_trunc !t) outputs
+          | [ registers ] ->
+            let registers =
+              Cpu_with_dma_memory.Registers.map ~f:(fun t -> to_int_trunc !t) registers
             in
-            print_s [%message "" ~_:(outputs : int Cpu_with_dma_memory.Registers.t)]
+            print_s [%message "" ~_:(registers : int Cpu_with_dma_memory.Registers.t)];
+            print_cache_debug "instruction_cache" outputs.instruction_cache;
+            print_cache_debug "data_cache" outputs.data_cache
           | _ -> raise_s [%message "BUG: Can't print state"])
       | None -> ()
     in

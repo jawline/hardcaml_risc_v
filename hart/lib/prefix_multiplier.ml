@@ -9,6 +9,7 @@ struct
   module I = struct
     type 'a t =
       { clock : 'a Clocking.t
+      ; pipeline_clear : 'a
       ; valid : 'a
       ; lhs : 'a [@bits C.width]
       ; rhs : 'a [@bits C.width]
@@ -50,9 +51,11 @@ struct
       steps
   ;;
 
-  let create scope ({ I.clock; valid; lhs; rhs } : _ I.t) =
+  let create scope ({ I.clock; pipeline_clear; valid; lhs; rhs } : _ I.t) =
+    let clock = Clocking.add_clear clock pipeline_clear in
     let spec = Clocking.to_spec clock in
     let spec_no_clear = Clocking.to_spec_no_clear clock in
+    let clock_clear = clock.clear in
     (* In the first stage, track where we are in the multiplication and
        we select the input from the lo, hi parts of the input. *)
     let%hw lhs_hi, lhs_lo = split_in_half_msb lhs in
@@ -61,7 +64,7 @@ struct
     let%hw finishing = wire 1 in
     let%hw stage =
       reg_fb
-        ~clear:finishing
+        ~clear:(clock_clear |: finishing)
         ~enable:working
         ~width:(address_bits_for steps)
         ~f:(fun t -> mux2 valid (of_int_trunc ~width:(width t) 1) (t +:. 1))
@@ -86,9 +89,11 @@ struct
        on the other cycles we shift the result left as it's the upper portion
        of the product. Since we do not need the top bits, we only do three
        multiplications. *)
-    let%hw working = pipeline ~n:2 spec_no_clear working in
-    let%hw finishing = pipeline ~n:2 spec_no_clear finishing in
-    let%hw shift = reg ~clear:finishing ~enable:working spec vdd in
+    let%hw working = pipeline ~n:2 spec working in
+    let%hw finishing = pipeline ~n:2 spec finishing in
+    let%hw shift =
+      reg ~clear:(clock_clear |: finishing) ~enable:working spec vdd
+    in
     let%hw acc =
       reg_fb
         ~enable:working
@@ -104,7 +109,7 @@ struct
           mux2 shift accumulated_result shifted_result_trunc)
         spec_no_clear
     in
-    { O.valid = pipeline ~n:2 spec_no_clear finishing; value = acc }
+    { O.valid = pipeline ~n:2 spec finishing; value = acc }
   ;;
 
   let hierarchical (scope : Scope.t) (input : Signal.t I.t) =

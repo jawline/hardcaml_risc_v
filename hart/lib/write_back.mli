@@ -18,12 +18,12 @@ module Make
   module I : sig
     type 'a t =
       { clock : 'a Clocking.t
+      ; pipeline_clear : 'a
       ; registers : 'a Registers.For_writeback.t [@rtlprefix "input_"]
       ; instruction : 'a Decoded_instruction.With_valid.t
       ; transaction : 'a Transaction.t
       ; error : 'a
       ; ecall_transaction : 'a Transaction.With_valid.t
-      ; system_clear : 'a
       }
     [@@deriving hardcaml]
   end

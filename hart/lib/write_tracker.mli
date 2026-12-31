@@ -14,6 +14,7 @@ end
 module I : sig
   type 'a t =
     { clock : 'a Clocking.t
+    ; pipeline_clear : 'a
     ; input : 'a Entry.With_valid.t
     ; retired : 'a
     }

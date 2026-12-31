@@ -10,6 +10,7 @@ struct
   module I = struct
     type 'a t =
       { clock : 'a Clocking.t
+      ; pipeline_clear : 'a
       ; valid : 'a
       ; registers : 'a Registers.For_writeback.t
       ; instruction : 'a [@bits 32]
@@ -30,7 +31,7 @@ struct
     { O.instruction = { With_valid.valid; value = o.instruction.value } }
   ;;
 
-  let output_clear (i : _ I.t) = i.clock.clear
+  let output_clear (i : _ I.t) = i.clock.clear |: i.pipeline_clear
   let output_reg_enable (_ : _ O.t) = vdd
 
   let create scope (i : _ I.t) =

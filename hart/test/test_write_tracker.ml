@@ -31,7 +31,11 @@ module Test_machine = struct
     let tracker =
       Write_tracker.create
         ~pipeline_length:4
-        { Write_tracker.I.clock = { clock; clear }; input; retired }
+        { Write_tracker.I.clock = { clock; clear }
+        ; pipeline_clear = clear
+        ; input
+        ; retired
+        }
     in
     { O.hazards = tracker.hazards }
   ;;

@@ -8,6 +8,7 @@ module Make (Hart_config : Hart_config_intf.S) : sig
   module I : sig
     type 'a t =
       { clock : 'a Clocking.t
+      ; pipeline_clear : 'a
       ; valid : 'a
       ; alu_op : 'a Alu_operation.Onehot.t
       ; muldiv_op : 'a Funct3.Muldiv.Onehot.t

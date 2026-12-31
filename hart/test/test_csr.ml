@@ -17,7 +17,9 @@ let create_sim f =
     ~create:
       (Csr.hierarchical
          ~initialize_registers_to:(Bits.of_unsigned_int ~width:64 0x0000FFFF_FFFFFFFF))
-    (fun ~inputs:_ ~outputs:_ sim -> f sim)
+    (fun ~inputs ~outputs:_ sim ->
+      inputs.pipeline_clear := gnd;
+      f sim)
 ;;
 
 let print (outputs : _ Csr.O.t) =

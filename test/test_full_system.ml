@@ -1383,6 +1383,39 @@ module With_dma_ram = struct
       |}]
   ;;
 
+  let%expect_test "CSR counters survive a taken branch" =
+    let sim = create_sim "test_csr_branch" in
+    Core.protect
+      ~finally:(fun () -> M.finalize_sim sim)
+      ~f:(fun () ->
+        let _pc, registers =
+          M.test_and_registers
+            ~cycles:4000
+            ~instructions:
+              [ system ~funct3:Funct3.System.Csrrs ~rs1:0 ~rd:1 0xC00
+              ; system ~funct3:Funct3.System.Csrrs ~rs1:0 ~rd:2 0xC01
+              ; branch ~funct3:Funct3.Branch.Beq ~rs1:0 ~rs2:0 ~offset:4
+              ; system ~funct3:Funct3.System.Csrrs ~rs1:0 ~rd:3 0xC00
+              ; system ~funct3:Funct3.System.Csrrs ~rs1:0 ~rd:4 0xC01
+              ]
+            sim
+        in
+        let cycle1 = List.nth_exn registers 1 in
+        let time1 = List.nth_exn registers 2 in
+        let cycle2 = List.nth_exn registers 3 in
+        let time2 = List.nth_exn registers 4 in
+        if cycle2 <= cycle1 || time2 <= time1
+        then
+          raise_s
+            [%message
+              "CSR counters reset on taken branch"
+                (cycle1 : int)
+                (cycle2 : int)
+                (time1 : int)
+                (time2 : int)]);
+    [%expect {| |}]
+  ;;
+
   let%expect_test "fread max_bytes sequence" =
     (* Scramble all 1024 cache lines, then mirror the caller setup and fread
        prologue/body for the failing doom sequence:

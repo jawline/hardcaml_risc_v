@@ -17,6 +17,7 @@ module Make (Hart_config : Hart_config_intf.S) (Memory : Memory_bus_intf.S) = st
   module I = struct
     type 'a t =
       { clock : 'a Clocking.t
+      ; pipeline_clear : 'a
       ; enable : 'a
       ; op : 'a Funct3.Store.Onehot.t
       ; destination : 'a [@bits register_width]
@@ -49,8 +50,18 @@ module Make (Hart_config : Hart_config_intf.S) (Memory : Memory_bus_intf.S) = st
 
   let create
         (scope : Scope.t)
-        ({ I.clock; enable; op; destination; value; write_bus; write_response } : _ I.t)
+        ({ I.clock
+         ; pipeline_clear
+         ; enable
+         ; op
+         ; destination
+         ; value
+         ; write_bus
+         ; write_response
+         } :
+          _ I.t)
     =
+    let clock = Clocking.add_clear clock pipeline_clear in
     (* TODO: There is an awful lot of overlap with load. Particularly
        re alignment. Share the logic. *)
     let ( -- ) = Scope.naming scope in

@@ -10,6 +10,7 @@ module Make (Hart_config : Hart_config_intf.S) (Memory : Memory_bus_intf.S) : si
   module I : sig
     type 'a t =
       { clock : 'a Clocking.t
+      ; pipeline_clear : 'a
       ; enable : 'a
       ; op : 'a Funct3.Load.Onehot.t
       ; address : 'a

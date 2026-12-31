@@ -68,6 +68,8 @@ struct
       ; uart_tx : 'a option [@exists include_uart_wires]
       ; uart_rx_valid : 'a option [@exists include_uart_wires]
       ; video_out : 'a Video_out_with_memory.O.t option [@exists include_video_out]
+      ; instruction_cache : 'a Shared_access_ports_intf.Debug.t
+      ; data_cache : 'a Shared_access_ports_intf.Debug.t
       }
     [@@deriving hardcaml ~rtlmangle:"_"]
   end
@@ -103,6 +105,8 @@ struct
     ; uart_tx = core.uart_tx
     ; uart_rx_valid = core.uart_rx_valid
     ; video_out = core.video_out
+    ; instruction_cache = core.instruction_cache
+    ; data_cache = core.data_cache
     }
   ;;
 

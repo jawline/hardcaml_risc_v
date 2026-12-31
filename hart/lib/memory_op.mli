@@ -16,6 +16,7 @@ module Make
   module I : sig
     type 'a t =
       { clock : 'a Clocking.t
+      ; pipeline_clear : 'a
       ; instruction : 'a Decoded_instruction.With_valid.t
       ; instret : 'a
       ; read_bus : 'a Memory.Read_bus.Dest.t

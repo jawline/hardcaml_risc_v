@@ -15,12 +15,12 @@ struct
   module I = struct
     type 'a t =
       { clock : 'a Clocking.t
+      ; pipeline_clear : 'a
       ; registers : 'a Registers.For_writeback.t [@rtlprefix "input_"]
       ; instruction : 'a Decoded_instruction.With_valid.t
       ; transaction : 'a Transaction.t
       ; error : 'a
       ; ecall_transaction : 'a Transaction.With_valid.t
-      ; system_clear : 'a
       }
     [@@deriving hardcaml ~rtlmangle:"$"]
   end
@@ -49,13 +49,15 @@ struct
     { o with valid; registers = { o.registers with valid } }
   ;;
 
-  let output_clear (i : _ I.t) = i.system_clear
+  let output_clear (i : _ I.t) = i.clock.clear
   let output_reg_enable (_o : _ O.t) = vdd
 
   let create scope (i : _ I.t) =
+    let system_clear = i.clock.clear in
+    let clock = Clocking.add_clear i.clock i.pipeline_clear in
     let valid = i.instruction.valid in
     let input_instr = i.instruction.value in
-    let spec_no_clear = Clocking.to_spec_no_clear i.clock in
+    let spec_no_clear = Clocking.to_spec_no_clear clock in
     let wb_instr =
       Decoded_instruction.Of_signal.mux2
         valid
@@ -79,11 +81,11 @@ struct
        older instruction branching away from PC+4; the successor is wrong path
        and must not update architectural state. *)
     let%hw commit =
-      active &: ~:(wb_instr.opcode.packed ==:. 0) &: ~:wb_wait_ecall &: ~:(i.clock.clear)
+      active &: ~:(wb_instr.opcode.packed ==:. 0) &: ~:wb_wait_ecall &: ~:(clock.clear)
     in
     pending
     <-- reg
-          (Clocking.to_spec i.clock)
+          (Clocking.to_spec clock)
           (mux2
              (valid &: wb_wait_ecall)
              vdd
@@ -120,7 +122,7 @@ struct
          : Signal.t Registers.For_writeback.With_valid.t)
     ; is_ecall = is_ecall &: ecall_transaction.valid
     ; fault = active &: mux2 valid i.error (reg ~enable:valid spec_no_clear i.error)
-    ; branch = commit &: ~:(i.system_clear) &: wb_transaction_effective.branch
+    ; branch = commit &: ~:system_clear &: wb_transaction_effective.branch
     ; branch_new_pc = wb_transaction_effective.new_pc
     }
   ;;

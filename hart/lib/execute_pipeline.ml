@@ -136,10 +136,12 @@ struct
     let decode =
       Decode.hierarchical
         scope
-        { Decode.I.clock = stage_clock
+        { Decode.I.clock = i.clock
+        ; pipeline_clear
         ; next_ready = execute_ready
         ; input =
-            { Decode.Implementation.I.clock = stage_clock
+            { Decode.Implementation.I.clock = i.clock
+            ; pipeline_clear
             ; valid = decode_input_valid
             ; registers = { i.registers with pc = fetch.pc }
             ; instruction = fetch.instruction
@@ -152,10 +154,12 @@ struct
     let execute =
       Execute.hierarchical
         scope
-        { Execute.I.clock = stage_clock
+        { Execute.I.clock = i.clock
+        ; pipeline_clear
         ; next_ready = mem_ready
         ; input =
-            { Execute.Implementation.I.clock = stage_clock
+            { Execute.Implementation.I.clock = i.clock
+            ; pipeline_clear
             ; instruction =
                 { With_valid.valid = Decode.output_valid decode.output
                 ; value = decode.output.instruction.value
@@ -177,10 +181,12 @@ struct
     let memory_op =
       Memory_op.hierarchical
         scope
-        { Memory_op.I.clock = stage_clock
+        { Memory_op.I.clock = i.clock
+        ; pipeline_clear
         ; next_ready = wb_ready
         ; input =
-            { Memory_op.Implementation.I.clock = stage_clock
+            { Memory_op.Implementation.I.clock = i.clock
+            ; pipeline_clear
             ; instruction =
                 { With_valid.valid = Execute.output_valid execute.output
                 ; value = execute.output.instruction.value
@@ -202,10 +208,12 @@ struct
     let write_back =
       Write_back.hierarchical
         scope
-        { Write_back.I.clock = stage_clock
+        { Write_back.I.clock = i.clock
+        ; pipeline_clear
         ; next_ready = vdd
         ; input =
-            { Write_back.Implementation.I.clock = stage_clock
+            { Write_back.Implementation.I.clock = i.clock
+            ; pipeline_clear
             ; registers = i.registers
             ; instruction =
                 { With_valid.valid = memory_valid
@@ -214,7 +222,6 @@ struct
             ; transaction = memory_op.output.transaction
             ; error = memory_op.output.error
             ; ecall_transaction = i.ecall_transaction
-            ; system_clear = i.clock.clear
             }
         }
     in
@@ -229,7 +236,8 @@ struct
         ; hazards =
             (Write_tracker.create
                ~pipeline_length:4
-               { Write_tracker.I.clock = stage_clock
+               { Write_tracker.I.clock = i.clock
+               ; pipeline_clear
                ; input =
                    { With_valid.valid = decode_accept
                    ; value =

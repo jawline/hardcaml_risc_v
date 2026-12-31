@@ -21,6 +21,7 @@ struct
   module I = struct
     type 'a t =
       { clock : 'a Clocking.t
+      ; pipeline_clear : 'a
       ; instruction : 'a Decoded_instruction.With_valid.t
       ; instret : 'a
       ; read_bus : 'a Memory.Read_bus.Dest.t
@@ -45,6 +46,7 @@ struct
   let create
         scope
         ({ I.clock
+         ; pipeline_clear
          ; instruction
          ; instret
          ; read_bus
@@ -64,7 +66,11 @@ struct
       Csr.hierarchical
         ~initialize_registers_to:(Bits.zero 64)
         scope
-        { Csr.I.clock; instruction = { With_valid.valid; value = instruction }; instret }
+        { Csr.I.clock
+        ; pipeline_clear
+        ; instruction = { With_valid.valid; value = instruction }
+        ; instret
+        }
     in
     let { Load.O.finished = load_finished
         ; ready = _
@@ -76,6 +82,7 @@ struct
       Load.hierarchical
         scope
         { Load.I.clock
+        ; pipeline_clear
         ; enable = is_load
         ; op = instruction.load_onehot
         ; address = instruction.argument_1 +: instruction.argument_3
@@ -87,6 +94,7 @@ struct
       Store.hierarchical
         scope
         { Store.I.clock
+        ; pipeline_clear
         ; enable = is_store
         ; op = instruction.store_onehot
         ; destination = instruction.argument_1 +: instruction.argument_3

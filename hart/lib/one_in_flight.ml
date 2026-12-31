@@ -34,6 +34,7 @@ module Make (M : Module) = struct
   module I = struct
     type 'a t =
       { clock : 'a Clocking.t
+      ; pipeline_clear : 'a
       ; next_ready : 'a
       ; input : 'a M.I.t
       }
@@ -50,7 +51,8 @@ module Make (M : Module) = struct
   end
 
   let create scope (i : _ I.t) =
-    let valid_reg_spec = Clocking.to_spec i.clock in
+    let clock = Clocking.add_clear i.clock i.pipeline_clear in
+    let valid_reg_spec = Clocking.to_spec clock in
     let%hw out_valid = wire 1 in
     let%hw running = wire 1 in
     let%hw ready = ~:running &: (~:out_valid |: i.next_ready) in
@@ -70,7 +72,7 @@ module Make (M : Module) = struct
              ~enable:
                (captured &: M.output_valid raw_output &: M.output_reg_enable raw_output)
              ~clear:(M.output_clear i.input)
-             (Clocking.to_spec_no_clear i.clock)
+             (Clocking.to_spec_no_clear clock)
              raw_output)
     ; raw_output
     }

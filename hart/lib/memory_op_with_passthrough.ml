@@ -22,6 +22,7 @@ struct
   module I = struct
     type 'a t =
       { clock : 'a Clocking.t
+      ; pipeline_clear : 'a
       ; instruction : 'a Decoded_instruction.With_valid.t
       ; transaction : 'a Transaction.t
       ; error : 'a
@@ -58,7 +59,7 @@ struct
     { o with instruction = { With_valid.valid; value = o.instruction.value } }
   ;;
 
-  let output_clear (i : _ I.t) = i.clock.clear
+  let output_clear (i : _ I.t) = i.clock.clear |: i.pipeline_clear
   let output_reg_enable (_ : _ O.t) = vdd
 
   let create scope (i : _ I.t) =
@@ -86,6 +87,7 @@ struct
       Memory_op.hierarchical
         scope
         { Memory_op.I.clock = i.clock
+        ; pipeline_clear = i.pipeline_clear
         ; instruction =
             { With_valid.valid = valid &: needs_op &: i.side_effect_allowed
             ; value = instruction
