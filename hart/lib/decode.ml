@@ -14,6 +14,7 @@ struct
       ; valid : 'a
       ; registers : 'a Registers.For_writeback.t
       ; instruction : 'a [@bits 32]
+      ; predicted_successor : 'a [@bits 32]
       }
     [@@deriving hardcaml]
   end
@@ -41,6 +42,7 @@ struct
             Decoded_instruction.of_instruction
               i.instruction
               (Registers.For_writeback.to_registers i.registers)
+              ~predicted_successor:i.predicted_successor
               scope
         }
     }

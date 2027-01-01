@@ -72,13 +72,14 @@ module Test_machine = struct
       Hart.hierarchical
         scope
         { Hart.I.clock = { clock; clear }
+        ; memory_capacity = Signal.of_unsigned_int ~width:32 1024
         ; ecall_transaction =
             { With_valid.valid = gnd
             ; value =
                 { Transaction.set_rd = gnd
                 ; new_rd = zero 32
                 ; new_pc = zero 32
-                ; branch = gnd
+                ; mispredict = gnd
                 ; error = gnd
                 }
             }
@@ -314,14 +315,14 @@ let%expect_test "execute pipeline statistics" =
       ]
     ~expected_pc:28
     ~expected_registers:[ 0, 0; 1, 6; 2, 0; 3, 6; 4, 6; 5, 0 ]
-    ~expected_clears:2
+    ~expected_clears:1
     ~expected_stalls:0;
   [%expect
     {|
     fully predictable: clocks=10 retires=5 retires_per_clock=0.500 pipeline_clears=0 decode_stalls=0 pc=20
     dependency stall: clocks=12 retires=4 retires_per_clock=0.333 pipeline_clears=0 decode_stalls=0 pc=16
     branch: clocks=17 retires=5 retires_per_clock=0.294 pipeline_clears=1 decode_stalls=0 pc=24
-    loop with dependency: clocks=38 retires=15 retires_per_clock=0.395 pipeline_clears=2 decode_stalls=0 pc=28
+    loop with dependency: clocks=32 retires=15 retires_per_clock=0.469 pipeline_clears=1 decode_stalls=0 pc=28
     |}]
 ;;
 
@@ -384,6 +385,7 @@ module Decode_clear_machine = struct
             ; valid
             ; registers
             ; instruction
+            ; predicted_successor = Signal.zero 32
             }
         }
     in
@@ -439,7 +441,13 @@ module Execute_clear_machine = struct
     let decoded =
       Raw_decode.hierarchical
         scope
-        { Raw_decode.I.clock = clocking; pipeline_clear; valid; registers; instruction }
+        { Raw_decode.I.clock = clocking
+        ; pipeline_clear
+        ; valid
+        ; registers
+        ; instruction
+        ; predicted_successor = Signal.zero 32
+        }
     in
     let execute =
       Execute_with_clear.hierarchical
@@ -538,6 +546,7 @@ module Execute_mul_clear_machine = struct
         ; valid
         ; registers
         ; instruction
+        ; predicted_successor = Signal.zero 32
         }
     in
     let execute =
@@ -629,7 +638,13 @@ module Memory_clear_machine = struct
     let decoded =
       Raw_decode.hierarchical
         scope
-        { Raw_decode.I.clock = clocking; pipeline_clear; valid; registers; instruction }
+        { Raw_decode.I.clock = clocking
+        ; pipeline_clear
+        ; valid
+        ; registers
+        ; instruction
+        ; predicted_successor = Signal.zero 32
+        }
     in
     let read_bus : Signal.t Read_bus.Dest.t = { ready = read_ready } in
     let read_response : Signal.t Read_response.With_valid.t =
@@ -643,7 +658,7 @@ module Memory_clear_machine = struct
       { set_rd = Signal.gnd
       ; new_rd = Signal.zero 32
       ; new_pc = Signal.zero 32
-      ; branch = Signal.gnd
+      ; mispredict = Signal.gnd
       ; error = Signal.gnd
       }
     in
@@ -687,6 +702,7 @@ module Memory_clear_harness =
 
 module Fetch_with_clear =
   Fetch.Make (Example_hart) (Memory_controller.Memory_bus) (Registers)
+    (Decoded_instruction)
 
 module Fetch_clear_machine = struct
   module I = struct
@@ -741,6 +757,7 @@ module Fetch_clear_machine = struct
         { Fetch_with_clear.I.clock = clocking
         ; pipeline_clear
         ; registers
+        ; memory_capacity = Signal.of_unsigned_int ~width:32 1024
         ; rd
         ; read_bus
         ; read_response
@@ -801,13 +818,19 @@ module Write_back_clear_machine = struct
     let decoded =
       Raw_decode.hierarchical
         scope
-        { Raw_decode.I.clock = clocking; pipeline_clear; valid; registers; instruction }
+        { Raw_decode.I.clock = clocking
+        ; pipeline_clear
+        ; valid
+        ; registers
+        ; instruction
+        ; predicted_successor = Signal.zero 32
+        }
     in
     let zero_transaction : Signal.t Transaction.t =
       { set_rd = Signal.gnd
       ; new_rd = Signal.zero 32
       ; new_pc = Signal.zero 32
-      ; branch = Signal.gnd
+      ; mispredict = Signal.gnd
       ; error = Signal.gnd
       }
     in
@@ -1259,4 +1282,83 @@ let%expect_test "taken branch squashes speculative store" =
       check_register ~registers:outputs.registers ~index:1 ~expected:0x55;
       check_register ~registers:outputs.registers ~index:2 ~expected:0x100);
   [%expect {| |}]
+;;
+
+let%expect_test "direct JAL is resolved in fetch" =
+  run_program
+    ~name:"jal"
+    ~insns:
+      [ j_type ~op:0x6f ~rd:1 ~imm:8
+      ; addi 2 0 99
+      ; addi 2 0 7
+      ; sentinel
+      ]
+    ~expected_pc:12
+    ~expected_registers:[ 1, 4; 2, 7; 31, 0 ]
+    ~expected_clears:0
+    ~expected_stalls:0;
+  [%expect
+    {| jal: clocks=8 retires=2 retires_per_clock=0.250 pipeline_clears=0 decode_stalls=0 pc=12 |}]
+;;
+
+let%expect_test "JALR mispredict recovers to forwarded target" =
+  run_program
+    ~name:"jalr"
+    ~insns:
+      [ addi 1 0 24
+      ; i_type ~op:0x67 ~rd:2 ~funct3:0 ~rs1:1 ~imm:0
+      ; addi 3 0 99
+      ; nop
+      ; nop
+      ; nop
+      ; addi 3 0 7
+      ; sentinel
+      ]
+    ~expected_pc:28
+    ~expected_registers:[ 1, 24; 2, 8; 3, 7; 31, 0 ]
+    ~expected_clears:1
+    ~expected_stalls:0;
+  [%expect
+    {| jalr: clocks=15 retires=3 retires_per_clock=0.200 pipeline_clears=1 decode_stalls=0 pc=28 |}]
+;;
+
+let%expect_test "JALR correct prediction avoids pipeline clear" =
+  run_program
+    ~name:"jalr_correct"
+    ~insns:
+      [ i_type ~op:0x67 ~rd:2 ~funct3:0 ~rs1:0 ~imm:24
+      ; addi 3 0 99
+      ; nop
+      ; nop
+      ; nop
+      ; nop
+      ; nop
+      ; addi 3 0 7
+      ; sentinel
+      ]
+    ~expected_pc:32
+    ~expected_registers:[ 2, 4; 3, 7; 31, 0 ]
+    ~expected_clears:0
+    ~expected_stalls:0;
+  [%expect
+    {| jalr_correct: clocks=9 retires=3 retires_per_clock=0.333 pipeline_clears=0 decode_stalls=0 pc=32 |}]
+;;
+
+
+let%expect_test "JALR out-of-range stale prediction recovers" =
+  let nops = List.init 22 ~f:(fun _ -> nop) in
+  run_program
+    ~name:"jalr_out_of_range"
+    ~insns:
+      ([ addi 1 0 100
+       ; i_type ~op:0x67 ~rd:2 ~funct3:0 ~rs1:1 ~imm:(-4)
+       ]
+       @ nops
+       @ [ addi 3 0 7; addi 4 0 9; j_type ~op:0x6f ~rd:0 ~imm:0 ])
+    ~expected_pc:104
+    ~expected_registers:[ 1, 100; 2, 8; 3, 7; 4, 9 ]
+    ~expected_clears:1
+    ~expected_stalls:0;
+  [%expect
+    {| jalr_out_of_range: clocks=16 retires=4 retires_per_clock=0.250 pipeline_clears=1 decode_stalls=0 pc=104 |}]
 ;;

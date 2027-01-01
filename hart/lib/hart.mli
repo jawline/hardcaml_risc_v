@@ -16,6 +16,7 @@ module Make
   module I : sig
     type 'a t =
       { clock : 'a Clocking.t
+      ; memory_capacity : 'a [@bits 32]
       ; ecall_transaction : 'a Transaction.With_valid.t
         (* When is_ecall is high the opcode will be considered finished when
              ecall_transaction is finished. If a user wants custom behaviour on ecall

@@ -26,7 +26,7 @@ struct
     Forward_rewrite.Make (Hart_config) (Registers) (Decoded_instruction)
 
   module Forward_tracker = Forward_rewrite.Forward_tracker
-  module Fetch = Fetch.Make (Hart_config) (Memory) (Registers)
+  module Fetch = Fetch.Make (Hart_config) (Memory) (Registers) (Decoded_instruction)
 
   module I = struct
     type 'a t =
@@ -36,6 +36,7 @@ struct
             (* Retained for interface compatibility. Fetch is now free running and
            no longer needs a valid pulse to step it. *)
       ; registers : 'a Registers.For_writeback.t [@rtlprefix "input_"]
+      ; memory_capacity : 'a [@bits 32]
       ; ecall_transaction : 'a Transaction.With_valid.t
       ; instret : 'a
       ; read_instruction : 'a Memory.Read_bus.Dest.t
@@ -111,8 +112,8 @@ struct
     (* Control feedback from write back to fetch and the stages. No separate
        flush signal is needed: write back reports when a committed instruction
        deviated from the predicted PC + 4 flow. *)
-    let%hw branch = wire 1 in
-    let%hw pipeline_clear = i.clock.clear |: branch in
+    let%hw mispredict = wire 1 in
+    let%hw pipeline_clear = i.clock.clear |: mispredict in
     (* Fetch will try to maintain one instruction per clock (with pushback)
        with an assumed PC of PC + 4. On branch the entire pipeline is flushed.
        *)
@@ -123,6 +124,7 @@ struct
         { Fetch.I.clock = i.clock
         ; pipeline_clear
         ; registers = i.registers
+        ; memory_capacity = i.memory_capacity
         ; rd = fetch_rd
         ; read_bus = i.read_instruction
         ; read_response = i.read_instruction_response
@@ -144,6 +146,7 @@ struct
             ; valid = decode_input_valid
             ; registers = { i.registers with pc = fetch.pc }
             ; instruction = fetch.instruction
+            ; predicted_successor = fetch.predicted_successor
             }
         }
     in
@@ -234,7 +237,8 @@ struct
       };
     wb_ready <-- write_back.ready;
     let%hw write_back_valid = Write_back.output_valid write_back.output in
-    branch <-- (~:(i.clock.clear) &: write_back_valid &: write_back.output.branch);
+    mispredict
+    <-- (~:(i.clock.clear) &: write_back_valid &: write_back.output.mispredict);
     let%hw decode_accept = wire 1 in
     decode_input_valid <-- (~:queue_empty &: ~:pipeline_clear);
     decode_accept <-- (decode_input_valid &: decode.ready);
@@ -245,7 +249,7 @@ struct
         scope
         { Statistics.I.clock = i.clock
         ; retire = execute_or_memory_output_valid &: write_back.ready &: ~:pipeline_clear
-        ; pipeline_clear = branch
+        ; pipeline_clear = mispredict
         ; decode_stall = gnd
         }
     in

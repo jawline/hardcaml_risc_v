@@ -31,8 +31,8 @@ struct
       ; registers : 'a Registers.For_writeback.With_valid.t
       ; is_ecall : 'a
       ; fault : 'a
-      ; branch : 'a
-      ; branch_new_pc : 'a [@bits register_width]
+      ; mispredict : 'a
+      ; mispredict_new_pc : 'a [@bits register_width]
       ; forward_set_rd : 'a
       ; forward_rd : 'a [@bits 5]
       ; forward_value : 'a [@bits register_width]
@@ -125,8 +125,8 @@ struct
          : Signal.t Registers.For_writeback.With_valid.t)
     ; is_ecall = is_ecall &: ecall_transaction.valid
     ; fault = active &: mux2 valid i.error (reg ~enable:valid spec_no_clear i.error)
-    ; branch = commit &: ~:system_clear &: wb_transaction_effective.branch
-    ; branch_new_pc = wb_transaction_effective.new_pc
+    ; mispredict = commit &: ~:system_clear &: wb_transaction_effective.mispredict
+    ; mispredict_new_pc = wb_transaction_effective.new_pc
     ; forward_set_rd = transaction.set_rd
     ; forward_rd = wb_instr.rd
     ; forward_value = transaction.new_rd

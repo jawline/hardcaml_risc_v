@@ -8,12 +8,14 @@
 
     Forward rewrite resolves operand dependencies using forwarding and stalls
     Decode while a matching producer is still pending.
-    Control flow is resolved at write back: a committed branch to a PC other
-    than PC + 4 clears the pipeline and redirects fetch. Store/CSR side effects
-    in the Execute-or-Memory stage are gated by a pipeline-level
-    [side_effect_allowed] signal that is blocked while a branch is in flight.
-    Ecall handling happens at write back: the external ecall transaction is
-    selected at commit. *)
+    JAL/JALR targets and branch direction are predicted in Fetch without a
+    pipeline clear when the target is in range (backward branches predicted
+    taken, forward branches predicted not taken). Execute compares the computed
+    next PC against the fetch-time predicted successor; any mispredict clears
+    the pipeline and redirects fetch at write back. Store/CSR side effects in the
+    Execute-or-Memory stage are gated while a mispredicted transfer is in
+    flight. Ecall handling happens at write back: the external ecall
+    transaction is selected at commit. *)
 open! Core
 
 open Hardcaml
@@ -32,6 +34,7 @@ module Make
         (* Retained for interface compatibility. Fetch is free running and no
            longer needs a valid pulse to step it. *)
       ; registers : 'a Registers.For_writeback.t
+      ; memory_capacity : 'a [@bits 32]
       ; ecall_transaction : 'a Transaction.With_valid.t
       ; instret : 'a
       ; read_instruction : 'a Memory.Read_bus.Dest.t

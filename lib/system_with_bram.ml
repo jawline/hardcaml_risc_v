@@ -12,12 +12,17 @@ struct
   let axi_bits =
     let open General_config in
     match include_instruction_cache, include_data_cache with
-    | Some (module Config : System_intf.Cache_config), _
-    | _, Some (module Config : System_intf.Cache_config) ->
+    | None, None -> 32
+    | Some (module Config : System_intf.Cache_config), None
+    | None, Some (module Config : System_intf.Cache_config) ->
       (* Keep the AXI data width at 128 bits to match the Alinx memory
          interface, even when a cache line is wider than one beat. *)
       Int.min (Config.line_width * 32) 128
-    | None, None -> 32
+    | ( Some (module Instruction_config : System_intf.Cache_config)
+      , Some (module Data_config : System_intf.Cache_config) ) ->
+      Int.min
+        (Int.min Instruction_config.line_width Data_config.line_width * 32)
+        128
   ;;
 
   module Axi_config = struct

@@ -176,6 +176,7 @@ module Make (Hart_config : Hart_config_intf.S) (Registers : Registers_intf.S) = 
   module T = struct
     type 'a t =
       { pc : 'a [@bits register_width]
+      ; predicted_successor : 'a [@bits register_width]
       ; opcode : 'a Decoded_opcode.Packed.t
       ; funct3 : 'a [@bits 3]
       ; funct7 : 'a [@bits 7]
@@ -194,6 +195,8 @@ module Make (Hart_config : Hart_config_intf.S) (Registers : Registers_intf.S) = 
       ; csr : 'a [@bits 12]
       ; is_ecall : 'a
       ; is_csr : 'a
+      ; is_jal : 'a
+      ; is_jalr : 'a
       ; alu_operation : 'a Alu_operation.Onehot.t
       ; muldiv_operation : 'a Funct3.Muldiv.Onehot.t option
             [@exists Hart_config.Extensions.zmul]
@@ -253,7 +256,7 @@ module Make (Hart_config : Hart_config_intf.S) (Registers : Registers_intf.S) = 
       opcode.is_op |: opcode.is_branch |: opcode.is_store
     ;;
 
-    let of_instruction instruction registers scope =
+    let of_instruction instruction registers ~predicted_successor scope =
       let rd_index = Instruction_parts.rd instruction in
       let%hw.Opcodes.Of_signal opcodes = Opcodes.decode scope instruction in
       let%hw.Reg_indices.Of_signal reg_indices =
@@ -309,6 +312,7 @@ module Make (Hart_config : Hart_config_intf.S) (Registers : Registers_intf.S) = 
         Funct3.Store.Onehot.construct_onehot ~f:test_funct3
       in
       { pc = registers.pc
+      ; predicted_successor
       ; opcode = opcodes.decoded
       ; funct3
       ; funct7
@@ -328,6 +332,8 @@ module Make (Hart_config : Hart_config_intf.S) (Registers : Registers_intf.S) = 
       ; csr = immediates.csr
       ; is_ecall = opcodes.is_ecall
       ; is_csr = opcodes.is_csr
+      ; is_jal = opcodes.is_jal
+      ; is_jalr = opcodes.is_jalr
       ; alu_operation
       ; muldiv_operation
       ; is_muldiv

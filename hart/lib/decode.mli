@@ -12,6 +12,7 @@ module Make
       ; valid : 'a
       ; registers : 'a Registers.For_writeback.t
       ; instruction : 'a [@bits 32]
+      ; predicted_successor : 'a [@bits 32]
       }
     [@@deriving hardcaml]
   end

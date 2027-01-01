@@ -47,7 +47,7 @@ module Test_machine = struct
       ; set_rd : 'a
       ; new_rd : 'a [@bits 32]
       ; new_pc : 'a [@bits 32]
-      ; branch : 'a
+      ; mispredict : 'a
       ; error : 'a
       ; read_valid : 'a
       ; read_address : 'a [@bits 8]
@@ -85,6 +85,7 @@ module Test_machine = struct
         ; valid
         ; registers
         ; instruction
+        ; predicted_successor = Signal.of_unsigned_int ~width:32 4
         }
     in
     let read_bus : Signal.t Read_bus.Dest.t = { ready = read_ready } in
@@ -120,7 +121,7 @@ module Test_machine = struct
     ; set_rd = output.transaction.set_rd
     ; new_rd = output.transaction.new_rd
     ; new_pc = output.transaction.new_pc
-    ; branch = output.transaction.branch
+    ; mispredict = output.transaction.mispredict
     ; error = output.error
     ; read_valid = raw_output.read_bus.valid
     ; read_address = raw_output.read_bus.data.address
@@ -254,7 +255,7 @@ let%expect_test "execute path produces an ALU result" =
     expect_bool ~name:"alu set_rd" (bool outputs.set_rd) true;
     expect_int ~name:"alu rd value" (int outputs.new_rd) 5;
     expect_int ~name:"alu next pc" (int outputs.new_pc) 4;
-    expect_bool ~name:"alu branch" (bool outputs.branch) false;
+    expect_bool ~name:"alu branch" (bool outputs.mispredict) false;
     expect_bool ~name:"alu no write" (bool outputs.write_valid) false);
   [%expect {| |}]
 ;;
@@ -281,7 +282,7 @@ let%expect_test "taken branch blocks younger store side effects" =
     Cyclesim.cycle sim;
     let outputs : _ Test_machine.O.t = Cyclesim.outputs sim in
     expect_bool ~name:"branch valid" (bool outputs.out_valid) true;
-    expect_bool ~name:"branch taken" (bool outputs.branch) true;
+    expect_bool ~name:"branch taken" (bool outputs.mispredict) true;
     expect_int ~name:"branch target" (int outputs.new_pc) 8;
     (* While the branch is at the output, present a speculative store. *)
     set_inputs
@@ -366,7 +367,7 @@ let%expect_test "not-taken branch allows younger store side effects" =
     Cyclesim.cycle sim;
     let outputs : _ Test_machine.O.t = Cyclesim.outputs sim in
     expect_bool ~name:"branch valid" (bool outputs.out_valid) true;
-    expect_bool ~name:"branch not taken" (bool outputs.branch) false;
+    expect_bool ~name:"branch not taken" (bool outputs.mispredict) false;
     set_inputs
       sim
       ~clear:false

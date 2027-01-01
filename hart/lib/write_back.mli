@@ -34,8 +34,8 @@ module Make
       ; registers : 'a Registers.For_writeback.With_valid.t
       ; is_ecall : 'a
       ; fault : 'a
-      ; branch : 'a
-      ; branch_new_pc : 'a [@bits register_width]
+      ; mispredict : 'a
+      ; mispredict_new_pc : 'a [@bits register_width]
       ; forward_set_rd : 'a
       ; forward_rd : 'a [@bits 5]
       ; forward_value : 'a [@bits register_width]

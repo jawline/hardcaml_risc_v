@@ -287,7 +287,7 @@ struct
         { Transaction.set_rd = vdd
         ; new_rd = zero register_width
         ; new_pc = hart.registers.pc +:. 4
-        ; branch = gnd
+        ; mispredict = gnd
         ; error = gnd
         }
     }
@@ -345,7 +345,7 @@ struct
               { Transaction.set_rd = vdd
               ; new_rd = uextend ~width:register_width (is_dma_write &: tx_ready)
               ; new_pc = next_pc
-              ; branch = gnd
+              ; mispredict = gnd
               ; error = gnd
               }
           });
@@ -534,6 +534,8 @@ struct
               ~instance:[%string "hart_%{which_hart#Int}"]
               scope
               { Hart.I.clock = hart_clock
+              ; memory_capacity =
+                  of_unsigned_int ~width:register_width Memory_config.capacity_in_bytes
               ; read_instruction = instruction_read_request_ack
               ; read_data = data_read_request_ack
               ; write_data = data_write_request_ack

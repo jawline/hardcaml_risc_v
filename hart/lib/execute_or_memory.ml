@@ -118,14 +118,14 @@ struct
     (* [One_in_flight] qualifies the incoming valid with ready, so this updates
        exactly when an instruction is accepted into the stage. A younger
        instruction will only be allowed to perform memory side effects if the
-       previously accepted instruction was not a taken branch. *)
+       previously accepted instruction was not a mispredicted transfer. *)
     side_effect_allowed
     <-- reg
           ~clear_to:vdd
           ~initialize_to:Bits.vdd
           ~enable:i.instruction.valid
           spec
-          ~:(transaction.branch);
+          ~:(transaction.mispredict);
     { O.instruction
     ; transaction
     ; error = mux2 needs_memory memory.error execute.error

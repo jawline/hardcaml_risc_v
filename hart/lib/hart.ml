@@ -17,6 +17,7 @@ struct
   module I = struct
     type 'a t =
       { clock : 'a Clocking.t
+      ; memory_capacity : 'a [@bits 32]
       ; ecall_transaction : 'a Transaction.With_valid.t
       ; read_instruction : 'a Memory.Read_bus.Dest.t
       ; read_instruction_response : 'a Memory.Read_response.With_valid.t
@@ -58,6 +59,7 @@ struct
         { Execute_pipeline.I.clock = i.clock
         ; valid = executor_finished |: reg reg_spec_no_clear just_cleared
         ; registers = executor_registers
+        ; memory_capacity = i.memory_capacity
         ; instret = executor_finished
         ; ecall_transaction = i.ecall_transaction
         ; read_instruction = i.read_instruction

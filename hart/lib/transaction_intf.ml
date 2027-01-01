@@ -5,7 +5,7 @@ module type S = sig
     { set_rd : 'a
     ; new_rd : 'a [@bits register_width]
     ; new_pc : 'a [@bits register_width]
-    ; branch : 'a
+    ; mispredict : 'a
     ; error : 'a
     }
   [@@deriving hardcaml]

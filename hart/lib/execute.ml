@@ -87,7 +87,7 @@ struct
         ; new_rd
         ; error = gnd
         ; new_pc = next_instruction pc
-        ; branch = gnd
+        ; mispredict = gnd
         }
     }
   ;;
@@ -111,7 +111,7 @@ struct
                   (decoded_instruction.argument_1 +: decoded_instruction.argument_2)
               ; zero 1
               ]
-        ; branch = vdd
+        ; mispredict = gnd
         ; error = gnd
         }
     }
@@ -121,7 +121,7 @@ struct
     either adds a b immediate to the PC or skips to the next instruction
     based on the result. *)
   let branch_instruction ~valid (decoded_instruction : _ Decoded_instruction.t) scope =
-    let { Branch.O.new_pc; branch } =
+    let { Branch.O.new_pc; branch = _ } =
       Branch.hierarchical
         scope
         { Branch.I.op = decoded_instruction.branch_onehot
@@ -138,7 +138,7 @@ struct
         ; new_rd = zero register_width
         ; error = gnd
         ; new_pc
-        ; branch
+        ; mispredict = gnd
         }
     }
   ;;
@@ -159,7 +159,7 @@ struct
         { Transaction.set_rd = gnd
         ; new_rd = zero register_width
         ; new_pc = next_instruction decoded_instruction.pc
-        ; branch = gnd
+        ; mispredict = gnd
         ; error = gnd
         }
     }
@@ -215,17 +215,23 @@ struct
     let branch_valid = Opcode_output.valid branch_output in
     let pass_through_valid = Opcode_output.valid pass_through_output in
     let executed_valid = alu_valid |: assign_valid |: branch_valid in
+    let predicted_successor =
+      mux2 mul_pending cached_instruction.predicted_successor input_instruction.predicted_successor
+    in
     let transaction =
       let select =
         concat_msb [ assign_valid |: branch_valid; alu_valid |: branch_valid ]
       in
-      Transaction.Of_signal.mux
-        select
-        [ pass_through_output.transaction
-        ; alu_output.transaction
-        ; assign_output.transaction
-        ; branch_output.transaction
-        ]
+      let transaction =
+        Transaction.Of_signal.mux
+          select
+          [ pass_through_output.transaction
+          ; alu_output.transaction
+          ; assign_output.transaction
+          ; branch_output.transaction
+          ]
+      in
+      { transaction with mispredict = transaction.new_pc <>: predicted_successor }
     in
     mul_pending
     <-- reg

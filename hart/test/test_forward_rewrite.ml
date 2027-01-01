@@ -57,7 +57,13 @@ module Test_machine = struct
     let decoded =
       Raw_decode.hierarchical
         scope
-        { Raw_decode.I.clock = clocking; pipeline_clear; valid; registers; instruction }
+        { Raw_decode.I.clock = clocking
+        ; pipeline_clear
+        ; valid
+        ; registers
+        ; instruction
+        ; predicted_successor = Signal.zero 32
+        }
     in
     let execute_forward
       : Signal.t Forward_rewrite.Forward_tracker.Active_forward.With_valid.t

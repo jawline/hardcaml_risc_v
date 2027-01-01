@@ -112,7 +112,7 @@ struct
               ; new_rd
               ; error = load_error
               ; new_pc = next_instruction instruction.pc
-              ; branch = gnd
+              ; mispredict = gnd
               }
           }
         ; { With_valid.valid = store_finished
@@ -121,7 +121,7 @@ struct
               ; new_rd = zero register_width
               ; error = store_error
               ; new_pc = next_instruction instruction.pc
-              ; branch = gnd
+              ; mispredict = gnd
               }
           }
         ; { With_valid.valid = csr_valid
@@ -130,7 +130,7 @@ struct
               ; new_rd = csr_value
               ; error = gnd
               ; new_pc = next_instruction instruction.pc
-              ; branch = gnd
+              ; mispredict = gnd
               }
           }
         ]

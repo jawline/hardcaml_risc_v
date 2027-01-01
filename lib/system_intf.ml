@@ -1,9 +1,22 @@
+open! Core
+
 module type Cache_config = sig
   val line_width : int
   val num_cache_lines : int
   val register_responses : bool
   val register_axi_requests : bool
   val num_ways : int
+end
+
+module Cache_config = struct
+  type t =
+    { line_width : int
+    ; num_cache_lines : int
+    ; register_responses : bool
+    ; register_axi_requests : bool
+    ; num_ways : int
+    }
+  [@@deriving sexp]
 end
 
 module type Config = sig

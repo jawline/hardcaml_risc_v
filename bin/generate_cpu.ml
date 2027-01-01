@@ -5,17 +5,25 @@ open Hardcaml_risc_v_hart
 open Hardcaml_memory_controller
 module Report_synth = Hardcaml_xilinx_reports
 
+module Cache_config = System_intf.Cache_config
+
 module Cache_parameters = struct
   type t =
-    { line_width : int
-    ; lines_instruction : int
-    ; lines_data : int
-    ; num_ways : int
-    ; register_responses_instruction : bool
-    ; register_responses_data : bool
+    { instruction_cache : Cache_config.t option
+    ; data_cache : Cache_config.t option
     }
   [@@deriving sexp]
 end
+
+let cache_config_module (config : Cache_config.t) : (module System_intf.Cache_config) =
+  (module struct
+    let line_width = config.line_width
+    let num_cache_lines = config.num_cache_lines
+    let register_responses = config.register_responses
+    let register_axi_requests = config.register_axi_requests
+    let num_ways = config.num_ways
+  end : System_intf.Cache_config)
+;;
 
 module Make_base (C : sig
     val memory_clock : Custom_clock_domain.t
@@ -116,42 +124,16 @@ struct
 
     let include_instruction_cache =
       match C.include_cache_with_n_lines with
-      | Some
-          { Cache_parameters.line_width
-          ; lines_instruction = lines
-          ; register_responses_instruction = register_responses
-          ; num_ways
-          ; _
-          } ->
-        Some
-          (module struct
-            let line_width = line_width
-            let num_cache_lines = lines
-            let register_responses = register_responses
-            let register_axi_requests = true
-            let num_ways = num_ways
-          end : System_intf.Cache_config)
       | None -> None
+      | Some { Cache_parameters.instruction_cache; data_cache = _ } ->
+        Option.map instruction_cache ~f:cache_config_module
     ;;
 
     let include_data_cache =
       match C.include_cache_with_n_lines with
-      | Some
-          { Cache_parameters.line_width
-          ; lines_data = lines
-          ; register_responses_data = register_responses
-          ; num_ways
-          ; _
-          } ->
-        Some
-          (module struct
-            let line_width = line_width
-            let num_cache_lines = lines
-            let register_responses = register_responses
-            let register_axi_requests = true
-            let num_ways = num_ways
-          end : System_intf.Cache_config)
       | None -> None
+      | Some { Cache_parameters.instruction_cache = _; data_cache } ->
+        Option.map data_cache ~f:cache_config_module
     ;;
   end
 
@@ -338,7 +320,13 @@ let axi =
          (required int)
          ~doc:"location of the framebuffer in memory"
      and include_cache =
-       flag "include-cache" (optional string) ~doc:"devote board BRAM to a memory cache"
+       flag
+         "include-cache"
+         (optional string)
+         ~doc:
+           "devote board BRAM to instruction/data memory caches; sexp of \
+            (instruction_cache : Cache_config.t option) (data_cache : \
+            Cache_config.t option)"
      in
      let memory_clock = Custom_clock_domain.create memory_frequency in
      let hart_clock =
