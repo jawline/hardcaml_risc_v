@@ -20,7 +20,6 @@ module Make
       { clock : 'a Clocking.t
       ; pipeline_clear : 'a
       ; instruction : 'a Decoded_instruction.With_valid.t
-      ; side_effect_allowed : 'a
       ; instret : 'a
       ; read_bus : 'a Memory.Read_bus.Dest.t
       ; read_response : 'a Memory.Read_response.With_valid.t

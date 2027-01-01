@@ -1222,3 +1222,41 @@ let%expect_test "load stall retains forwarded result for held decode" =
        check_register ~registers:outputs.registers ~index:4 ~expected:6);
   [%expect {| |}]
 ;;
+
+let%expect_test "taken branch squashes speculative store" =
+  Harness.run
+    ~trace:`All_named
+    ~create:Test_machine.create
+    ~waves_config:(Waves_config.to_home_subdirectory_when false)
+    (fun ~inputs ~outputs:_ sim ->
+      write_program
+        sim
+        [ addi 1 0 0x55
+        ; addi 2 0 0x100
+        ; beq 0 0 8
+        ; s_type ~op:0x23 ~funct3:2 ~rs1:2 ~rs2:1 ~imm:0
+        ; s_type ~op:0x23 ~funct3:2 ~rs1:2 ~rs2:1 ~imm:4
+        ; sentinel
+        ];
+      let ram = Cyclesim.lookup_mem_by_name sim "main_memory_bram" |> Option.value_exn in
+      Cyclesim.Memory.of_int ram ~address:0x100 0;
+      Cyclesim.Memory.of_int ram ~address:0x104 0;
+      inputs.clear := vdd;
+      Cyclesim.cycle ~n:10 sim;
+      inputs.clear := gnd;
+      run_until_pc sim ~pc:20;
+      Cyclesim.cycle ~n:20 sim;
+      let speculative_word = Cyclesim.Memory.to_int ram ~address:0x100 in
+      if speculative_word <> 0
+      then
+        raise_s
+          [%message
+            "speculative store wrote memory" (speculative_word : int)];
+      let target_word = Cyclesim.Memory.to_int ram ~address:0x104 in
+      if target_word <> 0x55
+      then raise_s [%message "target store did not write memory" (target_word : int)];
+      let outputs : _ Test_machine.O.t = Cyclesim.outputs sim in
+      check_register ~registers:outputs.registers ~index:1 ~expected:0x55;
+      check_register ~registers:outputs.registers ~index:2 ~expected:0x100);
+  [%expect {| |}]
+;;

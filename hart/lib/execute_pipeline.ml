@@ -132,7 +132,6 @@ struct
     (* Decode *)
     let%hw decode_input_valid = wire 1 in
     let%hw execute_ready = wire 1 in
-    let stage_clock = Clocking.add_clear i.clock pipeline_clear in
     let decode =
       Decode.hierarchical
         scope
@@ -168,7 +167,6 @@ struct
         }
     in
     (* Execute or memory *)
-    let%hw side_effect_allowed = wire 1 in
     let execute_or_memory =
       Execute_or_memory.hierarchical
         scope
@@ -179,7 +177,6 @@ struct
             { Execute_or_memory.Implementation.I.clock = i.clock
             ; pipeline_clear
             ; instruction = forward_rewrite.instruction
-            ; side_effect_allowed
             ; instret = i.instret
             ; read_bus = i.read_data
             ; read_response = i.read_data_response
@@ -203,13 +200,6 @@ struct
           ; advance = execute_or_memory_output_valid &: wb_ready
           }
       };
-    side_effect_allowed
-    <-- reg
-          ~clear_to:vdd
-          ~initialize_to:Bits.vdd
-          ~enable:(execute_or_memory_output_valid &: wb_ready)
-          (Clocking.to_spec stage_clock)
-          ~:(execute_or_memory.output.transaction.branch);
     (* Write back *)
     let write_back =
       Write_back.hierarchical

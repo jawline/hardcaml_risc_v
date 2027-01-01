@@ -26,14 +26,11 @@ struct
       (Decoded_instruction)
       (Transaction)
 
-  let register_width = Register_width.bits Hart_config.register_width
-
   module I = struct
     type 'a t =
       { clock : 'a Clocking.t
       ; pipeline_clear : 'a
       ; instruction : 'a Decoded_instruction.With_valid.t
-      ; side_effect_allowed : 'a
       ; instret : 'a
       ; read_bus : 'a Memory.Read_bus.Dest.t
       ; read_response : 'a Memory.Read_response.With_valid.t
@@ -70,6 +67,7 @@ struct
   let output_reg_enable (_ : _ O.t) = vdd
 
   let create scope (i : _ I.t) =
+    let%hw side_effect_allowed = wire 1 in
     let execute =
       Execute.hierarchical
         scope
@@ -86,7 +84,7 @@ struct
         ; instruction = i.instruction
         ; transaction = Transaction.Of_signal.zero ()
         ; error = gnd
-        ; side_effect_allowed = i.side_effect_allowed
+        ; side_effect_allowed
         ; instret = i.instret
         ; read_bus = i.read_bus
         ; read_response = i.read_response
@@ -114,6 +112,20 @@ struct
     let transaction =
       Transaction.Of_signal.mux2 needs_memory memory.transaction execute.transaction
     in
+    let spec =
+      Clocking.to_spec (Clocking.add_clear i.clock i.pipeline_clear)
+    in
+    (* [One_in_flight] qualifies the incoming valid with ready, so this updates
+       exactly when an instruction is accepted into the stage. A younger
+       instruction will only be allowed to perform memory side effects if the
+       previously accepted instruction was not a taken branch. *)
+    side_effect_allowed
+    <-- reg
+          ~clear_to:vdd
+          ~initialize_to:Bits.vdd
+          ~enable:i.instruction.valid
+          spec
+          ~:(transaction.branch);
     { O.instruction
     ; transaction
     ; error = mux2 needs_memory memory.error execute.error
