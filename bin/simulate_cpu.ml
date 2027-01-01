@@ -7,6 +7,7 @@ open Test_base.Make (struct
     let debug = false
     let read_latency = 1
     let share_clocks = true
+
     (* Matches scripts/generate_alinx. *)
     let memory_capacity = 1024 * 1024 * 128
     let cache_line_width = 8

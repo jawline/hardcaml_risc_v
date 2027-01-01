@@ -25,7 +25,10 @@ struct
   module Decode =
     Decode_with_pushback.Make (Hart_config) (Registers) (Decoded_instruction)
 
-  module Hazard_detector = Hazard_detector.Make (Registers) (Decoded_instruction)
+  module Forward_rewrite =
+    Forward_rewrite.Make (Hart_config) (Registers) (Decoded_instruction)
+
+  module Forward_tracker = Forward_rewrite.Forward_tracker
   module Fetch = Fetch.Make (Hart_config) (Memory) (Registers)
 
   module I = struct
@@ -148,9 +151,27 @@ struct
             }
         }
     in
-    let decoded_head = decode.raw_output.instruction.value in
-    (* Execute *)
+    (* Forwarding (Combine forwards into decoded instruction, stall dependent instructions until their forward) *)
     let%hw mem_ready = wire 1 in
+    let execute_forward =
+      Forward_tracker.Active_forward.With_valid.Of_signal.wires ()
+    in
+    let memory_forward = Forward_tracker.Active_forward.With_valid.Of_signal.wires () in
+    let write_back_forward =
+      Forward_tracker.Active_forward.With_valid.Of_signal.wires ()
+    in
+    let%hw forward_rewrite_next_ready = wire 1 in
+    let forward_rewrite =
+      Forward_rewrite.hierarchical
+        scope
+        { Forward_rewrite.I.clock = i.clock
+        ; pipeline_clear
+        ; active_forwards = [ execute_forward; memory_forward; write_back_forward ]
+        ; next_ready = forward_rewrite_next_ready
+        ; instruction = decode.output.instruction
+        }
+    in
+    (* Execute (ALU, core logic *)
     let execute =
       Execute.hierarchical
         scope
@@ -160,14 +181,22 @@ struct
         ; input =
             { Execute.Implementation.I.clock = i.clock
             ; pipeline_clear
-            ; instruction =
-                { With_valid.valid = Decode.output_valid decode.output
-                ; value = decode.output.instruction.value
-                }
+            ; instruction = forward_rewrite.instruction
             }
         }
     in
-    execute_ready <-- execute.ready;
+    forward_rewrite_next_ready <-- execute.ready;
+    execute_ready <-- forward_rewrite.ready;
+    Forward_tracker.Active_forward.With_valid.Of_signal.assign
+      execute_forward
+      { valid = Execute.output_valid execute.output
+      ; value =
+          { register = execute.output.transaction.new_rd
+          ; index = execute.output.instruction.value.rd
+          ; set_rd = execute.output.transaction.set_rd
+          ; advance = Execute.output_valid execute.output &: mem_ready
+          }
+      };
     (* Memory *)
     let%hw wb_ready = wire 1 in
     let%hw side_effect_allowed =
@@ -202,8 +231,19 @@ struct
             }
         }
     in
+    let memory_output_valid = Memory_op.output_valid memory_op.output in
+    Forward_tracker.Active_forward.With_valid.Of_signal.assign
+      memory_forward
+      { valid = memory_output_valid
+      ; value =
+          { register = memory_op.output.transaction.new_rd
+          ; index = memory_op.output.instruction.value.rd
+          ; set_rd = memory_op.output.transaction.set_rd
+          ; advance = memory_output_valid &: wb_ready
+          }
+      };
     mem_ready <-- memory_op.ready;
-    let%hw memory_valid = Memory_op.output_valid memory_op.output in
+    let%hw memory_valid = memory_output_valid in
     (* Write back *)
     let write_back =
       Write_back.hierarchical
@@ -225,33 +265,22 @@ struct
             }
         }
     in
+    let write_back_output_valid = Write_back.output_valid write_back.output in
+    Forward_tracker.Active_forward.With_valid.Of_signal.assign
+      write_back_forward
+      { valid = write_back_output_valid
+      ; value =
+          { register = write_back.output.forward_value
+          ; index = write_back.output.forward_rd
+          ; set_rd = write_back.output.forward_set_rd
+          ; advance = write_back_output_valid
+          }
+      };
     wb_ready <-- write_back.ready;
     let%hw write_back_valid = Write_back.output_valid write_back.output in
     branch <-- (~:(i.clock.clear) &: write_back_valid &: write_back.output.branch);
-    (* Decode hazard detection against all instructions currently in flight. *)
     let%hw decode_accept = wire 1 in
-    let hazard_detector =
-      Hazard_detector.create
-        { Hazard_detector.I.decoded_head = decode.raw_output.instruction.value
-        ; hazards =
-            (Write_tracker.create
-               ~pipeline_length:4
-               { Write_tracker.I.clock = i.clock
-               ; pipeline_clear
-               ; input =
-                   { With_valid.valid = decode_accept
-                   ; value =
-                       { Write_tracker.Entry.rd = decoded_head.rd
-                       ; will_set = decoded_head.will_set_rd
-                       }
-                   }
-               ; retired = write_back_valid
-               })
-              .hazards
-        }
-    in
-    decode_input_valid
-    <-- (~:queue_empty &: ~:(hazard_detector.should_stall) &: ~:pipeline_clear);
+    decode_input_valid <-- (~:queue_empty &: ~:pipeline_clear);
     decode_accept <-- (decode_input_valid &: decode.ready);
     fetch_rd <-- decode_accept;
     (* Statistics *)
@@ -261,7 +290,7 @@ struct
         { Statistics.I.clock = i.clock
         ; retire = memory_valid &: write_back.ready &: ~:pipeline_clear
         ; pipeline_clear = branch
-        ; decode_stall = ~:queue_empty &: hazard_detector.should_stall &: ~:pipeline_clear
+        ; decode_stall = gnd
         }
     in
     { O.valid = write_back_valid

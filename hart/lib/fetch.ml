@@ -9,7 +9,7 @@ module Make
     (Registers : Registers_intf.S) =
 struct
   let register_width = Register_width.bits Hart_config.register_width
-  let max_queued_instructions = 10 (* Two filled piplines *)
+  let max_queued_instructions = 32
   let counter_width = address_bits_for (max_queued_instructions + 1)
 
   module I = struct

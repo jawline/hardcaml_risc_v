@@ -1378,7 +1378,7 @@ module With_dma_ram = struct
     [%expect
       {|
       ("PC: " 24 REG:
-       (0 2060 1031500000 1 2067 1034500000 4 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+       (0 2061 1032000000 1 2068 1035000000 4 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
         0 0 0 0 0 0))
       |}]
   ;;
@@ -1476,11 +1476,7 @@ module With_dma_ram = struct
                 load ~funct3:Funct3.Load.Lw ~rs1:2 ~rd:6 ~immediate:28
               ; (* lw a5, 4(sp) *)
                 load ~funct3:Funct3.Load.Lw ~rs1:2 ~rd:7 ~immediate:4
-              ; branch
-                  ~funct3:Funct3.Branch.Bgeu
-                  ~rs1:7
-                  ~rs2:6
-                  ~offset:12
+              ; branch ~funct3:Funct3.Branch.Bgeu ~rs1:7 ~rs2:6 ~offset:12
                 (* taken: skip fall-through *)
               ; (* fall-through: lw a5, 4(sp); sw a5, 28(sp) *)
                 load ~funct3:Funct3.Load.Lw ~rs1:2 ~rd:7 ~immediate:4
@@ -1504,10 +1500,8 @@ module With_dma_ram = struct
           M.print_ram sim;
           raise_s
             [%message
-              "fread max_bytes sequence failed"
-                (max_bytes : int)
-                (registers : int list)]));
+              "fread max_bytes sequence failed" (max_bytes : int) (registers : int list)]));
     [%expect {| |}]
-  ;
+  ;;
 end
 (* TODO: Add discrete SH and SB quickcheck tests along with LH and LW since they are paired it is easy to break them both at the same time. *)

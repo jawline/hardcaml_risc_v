@@ -91,9 +91,7 @@ struct
        multiplications. *)
     let%hw working = pipeline ~n:2 spec working in
     let%hw finishing = pipeline ~n:2 spec finishing in
-    let%hw shift =
-      reg ~clear:(clock_clear |: finishing) ~enable:working spec vdd
-    in
+    let%hw shift = reg ~clear:(clock_clear |: finishing) ~enable:working spec vdd in
     let%hw acc =
       reg_fb
         ~enable:working

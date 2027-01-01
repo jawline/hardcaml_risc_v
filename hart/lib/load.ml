@@ -47,7 +47,8 @@ module Make (Hart_config : Hart_config_intf.S) (Memory : Memory_bus_intf.S) = st
 
   let create
         (scope : Scope.t)
-        ({ I.clock; pipeline_clear; enable; op; address; read_bus; read_response } : _ I.t)
+        ({ I.clock; pipeline_clear; enable; op; address; read_bus; read_response } :
+          _ I.t)
     =
     let clock = Clocking.add_clear clock pipeline_clear in
     let reg_spec = Clocking.to_spec clock in

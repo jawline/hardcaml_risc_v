@@ -3,11 +3,11 @@
     Fetch is free running: it maintains its own fetch PC (predicting PC+4) and
     fills a small instruction FIFO independently of instruction retirement.
     Instructions then flow through one register stage per pipeline module:
-    Decode -> Execute -> Memory -> Write back, so multiple instructions can be
-    in flight.
+    Decode -> Forward rewrite -> Execute -> Memory -> Write back, so multiple
+    instructions can be in flight.
 
-    Without operand forwarding, Decode stalls and bubbles younger stages while
-    an in-flight instruction in EX, MEM or WB writes a source register.
+    Forward rewrite resolves operand dependencies using forwarding and stalls
+    Decode while a matching producer is still pending.
     Control flow is resolved at write back: a committed branch to a PC other
     than PC + 4 clears the pipeline and redirects fetch. Store/CSR side effects
     in MEM are gated by a pipeline-level [side_effect_allowed] signal that is

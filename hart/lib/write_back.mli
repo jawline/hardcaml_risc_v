@@ -36,6 +36,9 @@ module Make
       ; fault : 'a
       ; branch : 'a
       ; branch_new_pc : 'a [@bits register_width]
+      ; forward_set_rd : 'a
+      ; forward_rd : 'a [@bits 5]
+      ; forward_value : 'a [@bits register_width]
       }
     [@@deriving hardcaml]
   end

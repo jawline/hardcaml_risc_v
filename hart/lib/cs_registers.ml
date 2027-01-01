@@ -28,14 +28,7 @@ module Make (Hart_config : Hart_config_intf.S) = struct
         ~initialize_registers_to
         ~clock_frequency
         scope
-        { I.clock
-        ; pipeline_clear
-        ; instret
-        ; enable
-        ; is_write
-        ; address
-        ; write_value
-        }
+        { I.clock; pipeline_clear; instret; enable; is_write; address; write_value }
     =
     (* Counters reset on system reset only; [clock.clear] is the system clear.
        Pipeline registers clear on pipeline flushes (e.g. taken branches). *)

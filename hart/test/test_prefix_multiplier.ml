@@ -17,8 +17,8 @@ let create_sim f =
     ~waves_config:(Waves_config.to_home_subdirectory_when debug)
     ~create:Mul.hierarchical
     (fun ~inputs ~outputs:_ sim ->
-      inputs.pipeline_clear := gnd;
-      f sim)
+       inputs.pipeline_clear := gnd;
+       f sim)
 ;;
 
 let print (outputs : _ Mul.O.t) =

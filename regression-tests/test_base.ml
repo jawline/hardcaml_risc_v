@@ -361,9 +361,7 @@ struct
     in
     let print_cache_debug
           name
-          (d :
-            Bits.t ref
-              Hardcaml_memory_controller.Shared_access_ports_intf.Debug.t)
+          (d : Bits.t ref Hardcaml_memory_controller.Shared_access_ports_intf.Debug.t)
       =
       let int bits = to_int_trunc !bits in
       print_s

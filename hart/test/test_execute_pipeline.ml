@@ -284,7 +284,7 @@ let%expect_test "execute pipeline statistics" =
     ~expected_pc:16
     ~expected_registers:[ 0, 0; 1, 5; 2, 5; 3, 5; 4, 5; 5, 0 ]
     ~expected_clears:0
-    ~expected_stalls:12;
+    ~expected_stalls:0;
   run_program
     ~name:"branch"
     ~insns:
@@ -299,7 +299,7 @@ let%expect_test "execute pipeline statistics" =
     ~expected_pc:24
     ~expected_registers:[ 0, 0; 1, 7; 2, 20; 3, 0; 4, 30; 5, 0 ]
     ~expected_clears:1
-    ~expected_stalls:4;
+    ~expected_stalls:0;
   run_program
     ~name:"loop with dependency"
     ~insns:
@@ -315,13 +315,13 @@ let%expect_test "execute pipeline statistics" =
     ~expected_pc:28
     ~expected_registers:[ 0, 0; 1, 6; 2, 0; 3, 6; 4, 6; 5, 0 ]
     ~expected_clears:2
-    ~expected_stalls:27;
+    ~expected_stalls:0;
   [%expect
     {|
-    fully predictable: clocks=10 retires=5 retires_per_clock=0.500 pipeline_clears=0 decode_stalls=0 pc=20
-    dependency stall: clocks=21 retires=4 retires_per_clock=0.190 pipeline_clears=0 decode_stalls=12 pc=16
-    branch: clocks=20 retires=5 retires_per_clock=0.250 pipeline_clears=1 decode_stalls=4 pc=24
-    loop with dependency: clocks=59 retires=15 retires_per_clock=0.254 pipeline_clears=2 decode_stalls=27 pc=28
+    fully predictable: clocks=11 retires=5 retires_per_clock=0.455 pipeline_clears=0 decode_stalls=0 pc=20
+    dependency stall: clocks=13 retires=4 retires_per_clock=0.308 pipeline_clears=0 decode_stalls=0 pc=16
+    branch: clocks=19 retires=5 retires_per_clock=0.263 pipeline_clears=1 decode_stalls=0 pc=24
+    loop with dependency: clocks=41 retires=15 retires_per_clock=0.366 pipeline_clears=2 decode_stalls=0 pc=28
     |}]
 ;;
 
@@ -366,7 +366,10 @@ module Decode_clear_machine = struct
     [@@deriving hardcaml]
   end
 
-  let create scope ({ I.clock; clear; pipeline_clear; next_ready; valid; instruction } : _ I.t) =
+  let create
+        scope
+        ({ I.clock; clear; pipeline_clear; next_ready; valid; instruction } : _ I.t)
+    =
     let clocking : Signal.t Clocking.t = { clock; clear } in
     let registers = Registers.For_writeback.Of_signal.zero () in
     let decode =
@@ -398,10 +401,7 @@ module Decode_clear_harness =
   Cyclesim_harness.Make (Decode_clear_machine.I) (Decode_clear_machine.O)
 
 module Execute_with_clear =
-  Execute_with_pushback.Make
-    (Example_hart)
-    (Registers)
-    (Decoded_instruction)
+  Execute_with_pushback.Make (Example_hart) (Registers) (Decoded_instruction)
     (Transaction)
 
 module Raw_decode = Decode.Make (Example_hart) (Registers) (Decoded_instruction)
@@ -430,18 +430,16 @@ module Execute_clear_machine = struct
     [@@deriving hardcaml]
   end
 
-  let create scope ({ I.clock; clear; pipeline_clear; next_ready; valid; instruction } : _ I.t) =
+  let create
+        scope
+        ({ I.clock; clear; pipeline_clear; next_ready; valid; instruction } : _ I.t)
+    =
     let clocking : Signal.t Clocking.t = { clock; clear } in
     let registers = Registers.For_writeback.Of_signal.zero () in
     let decoded =
       Raw_decode.hierarchical
         scope
-        { Raw_decode.I.clock = clocking
-        ; pipeline_clear
-        ; valid
-        ; registers
-        ; instruction
-        }
+        { Raw_decode.I.clock = clocking; pipeline_clear; valid; registers; instruction }
     in
     let execute =
       Execute_with_clear.hierarchical
@@ -489,10 +487,7 @@ module Zmul_raw_decode =
   Decode.Make (Zmulk_hart) (Zmul_registers) (Zmul_decoded_instruction)
 
 module Zmul_execute_with_clear =
-  Execute_with_pushback.Make
-    (Zmulk_hart)
-    (Zmul_registers)
-    (Zmul_decoded_instruction)
+  Execute_with_pushback.Make (Zmulk_hart) (Zmul_registers) (Zmul_decoded_instruction)
     (Zmul_transaction)
 
 module Execute_mul_clear_machine = struct
@@ -520,15 +515,7 @@ module Execute_mul_clear_machine = struct
 
   let create
         scope
-        ({ I.clock
-         ; clear
-         ; pipeline_clear
-         ; next_ready
-         ; valid
-         ; instruction
-         ; lhs
-         ; rhs
-         } :
+        ({ I.clock; clear; pipeline_clear; next_ready; valid; instruction; lhs; rhs } :
           _ I.t)
     =
     let clocking : Signal.t Clocking.t = { clock; clear } in
@@ -576,10 +563,7 @@ module Execute_mul_clear_harness =
   Cyclesim_harness.Make (Execute_mul_clear_machine.I) (Execute_mul_clear_machine.O)
 
 module Memory_op_with_clear =
-  Memory_op_with_pushback.Make
-    (Example_hart)
-    (Memory_controller.Memory_bus)
-    (Registers)
+  Memory_op_with_pushback.Make (Example_hart) (Memory_controller.Memory_bus) (Registers)
     (Decoded_instruction)
     (Transaction)
 
@@ -639,19 +623,13 @@ module Memory_clear_machine = struct
     let registers =
       let zero = Registers.For_writeback.Of_signal.zero () in
       { zero with
-        general =
-          List.mapi zero.general ~f:(fun i v -> if i = 1 then operand else v)
+        general = List.mapi zero.general ~f:(fun i v -> if i = 1 then operand else v)
       }
     in
     let decoded =
       Raw_decode.hierarchical
         scope
-        { Raw_decode.I.clock = clocking
-        ; pipeline_clear
-        ; valid
-        ; registers
-        ; instruction
-        }
+        { Raw_decode.I.clock = clocking; pipeline_clear; valid; registers; instruction }
     in
     let read_bus : Signal.t Read_bus.Dest.t = { ready = read_ready } in
     let read_response : Signal.t Read_response.With_valid.t =
@@ -781,19 +759,13 @@ module Fetch_clear_harness =
   Cyclesim_harness.Make (Fetch_clear_machine.I) (Fetch_clear_machine.O)
 
 let expect_int ~name actual expected =
-  if actual <> expected
-  then raise_s [%message name (actual : int) (expected : int)]
+  if actual <> expected then raise_s [%message name (actual : int) (expected : int)]
 ;;
 
-let expect_true ~name condition =
-  if not condition then raise_s [%message name]
-;;
+let expect_true ~name condition = if not condition then raise_s [%message name]
 
 module Write_back_with_clear =
-  Write_back_with_pushback.Make
-    (Example_hart)
-    (Memory_controller.Memory_bus)
-    (Registers)
+  Write_back_with_pushback.Make (Example_hart) (Memory_controller.Memory_bus) (Registers)
     (Decoded_instruction)
     (Transaction)
 
@@ -821,19 +793,15 @@ module Write_back_clear_machine = struct
 
   let create
         scope
-        ({ I.clock; clear; pipeline_clear; next_ready; valid; instruction; new_rd } : _ I.t)
+        ({ I.clock; clear; pipeline_clear; next_ready; valid; instruction; new_rd } :
+          _ I.t)
     =
     let clocking : Signal.t Clocking.t = { clock; clear } in
     let registers = Registers.For_writeback.Of_signal.zero () in
     let decoded =
       Raw_decode.hierarchical
         scope
-        { Raw_decode.I.clock = clocking
-        ; pipeline_clear
-        ; valid
-        ; registers
-        ; instruction
-        }
+        { Raw_decode.I.clock = clocking; pipeline_clear; valid; registers; instruction }
     in
     let zero_transaction : Signal.t Transaction.t =
       { set_rd = Signal.gnd
@@ -886,29 +854,31 @@ let%expect_test "decode wrapped recovers from pipeline_clear on valid" =
     ~create:Decode_clear_machine.create
     ~waves_config:(Waves_config.to_home_subdirectory_when false)
     (fun ~inputs ~outputs sim ->
-      inputs.clear := vdd;
-      inputs.pipeline_clear := gnd;
-      inputs.next_ready := vdd;
-      inputs.valid := gnd;
-      inputs.instruction := zero 32;
-      Cyclesim.cycle ~n:2 sim;
-      inputs.clear := gnd;
-      (* pipeline_clear on the start cycle of a valid decode. *)
-      inputs.pipeline_clear := vdd;
-      inputs.valid := vdd;
-      inputs.instruction := of_unsigned_int ~width:32 (addi 1 0 5);
-      Cyclesim.cycle sim;
-      expect_true ~name:"discarded decode not valid" (not (Bits.to_bool !(outputs.out_valid)));
-      (* Immediately issue a second request. *)
-      inputs.pipeline_clear := gnd;
-      inputs.valid := vdd;
-      inputs.instruction := of_unsigned_int ~width:32 (addi 2 0 7);
-      Cyclesim.cycle sim;
-      inputs.valid := gnd;
-      expect_true ~name:"second decode valid" (Bits.to_bool !(outputs.out_valid));
-      expect_int ~name:"rd" (int outputs.out_rd) 2;
-      expect_int ~name:"arg1" (int outputs.out_arg1) 0;
-      expect_int ~name:"arg2" (int outputs.out_arg2) 7);
+       inputs.clear := vdd;
+       inputs.pipeline_clear := gnd;
+       inputs.next_ready := vdd;
+       inputs.valid := gnd;
+       inputs.instruction := zero 32;
+       Cyclesim.cycle ~n:2 sim;
+       inputs.clear := gnd;
+       (* pipeline_clear on the start cycle of a valid decode. *)
+       inputs.pipeline_clear := vdd;
+       inputs.valid := vdd;
+       inputs.instruction := of_unsigned_int ~width:32 (addi 1 0 5);
+       Cyclesim.cycle sim;
+       expect_true
+         ~name:"discarded decode not valid"
+         (not (Bits.to_bool !(outputs.out_valid)));
+       (* Immediately issue a second request. *)
+       inputs.pipeline_clear := gnd;
+       inputs.valid := vdd;
+       inputs.instruction := of_unsigned_int ~width:32 (addi 2 0 7);
+       Cyclesim.cycle sim;
+       inputs.valid := gnd;
+       expect_true ~name:"second decode valid" (Bits.to_bool !(outputs.out_valid));
+       expect_int ~name:"rd" (int outputs.out_rd) 2;
+       expect_int ~name:"arg1" (int outputs.out_arg1) 0;
+       expect_int ~name:"arg2" (int outputs.out_arg2) 7);
   [%expect {| |}]
 ;;
 
@@ -918,28 +888,30 @@ let%expect_test "execute wrapped recovers from pipeline_clear on valid" =
     ~create:Execute_clear_machine.create
     ~waves_config:(Waves_config.to_home_subdirectory_when false)
     (fun ~inputs ~outputs sim ->
-      inputs.clear := vdd;
-      inputs.pipeline_clear := gnd;
-      inputs.next_ready := vdd;
-      inputs.valid := gnd;
-      inputs.instruction := zero 32;
-      Cyclesim.cycle ~n:2 sim;
-      inputs.clear := gnd;
-      inputs.pipeline_clear := vdd;
-      inputs.valid := vdd;
-      inputs.instruction := of_unsigned_int ~width:32 (addi 1 0 5);
-      Cyclesim.cycle sim;
-      expect_true ~name:"discarded execute not valid" (not (Bits.to_bool !(outputs.out_valid)));
-      (* Immediately issue a second request. *)
-      inputs.pipeline_clear := gnd;
-      inputs.valid := vdd;
-      inputs.instruction := of_unsigned_int ~width:32 (addi 2 0 7);
-      Cyclesim.cycle sim;
-      inputs.valid := gnd;
-      expect_true ~name:"second execute valid" (Bits.to_bool !(outputs.out_valid));
-      expect_true ~name:"execute set_rd" (Bits.to_bool !(outputs.set_rd));
-      expect_int ~name:"execute new_rd" (int outputs.new_rd) 7;
-      expect_true ~name:"execute no error" (not (Bits.to_bool !(outputs.error))));
+       inputs.clear := vdd;
+       inputs.pipeline_clear := gnd;
+       inputs.next_ready := vdd;
+       inputs.valid := gnd;
+       inputs.instruction := zero 32;
+       Cyclesim.cycle ~n:2 sim;
+       inputs.clear := gnd;
+       inputs.pipeline_clear := vdd;
+       inputs.valid := vdd;
+       inputs.instruction := of_unsigned_int ~width:32 (addi 1 0 5);
+       Cyclesim.cycle sim;
+       expect_true
+         ~name:"discarded execute not valid"
+         (not (Bits.to_bool !(outputs.out_valid)));
+       (* Immediately issue a second request. *)
+       inputs.pipeline_clear := gnd;
+       inputs.valid := vdd;
+       inputs.instruction := of_unsigned_int ~width:32 (addi 2 0 7);
+       Cyclesim.cycle sim;
+       inputs.valid := gnd;
+       expect_true ~name:"second execute valid" (Bits.to_bool !(outputs.out_valid));
+       expect_true ~name:"execute set_rd" (Bits.to_bool !(outputs.set_rd));
+       expect_int ~name:"execute new_rd" (int outputs.new_rd) 7;
+       expect_true ~name:"execute no error" (not (Bits.to_bool !(outputs.error))));
   [%expect {| |}]
 ;;
 
@@ -949,44 +921,44 @@ let%expect_test "multiply wrapped execute recovers from pipeline_clear on valid"
     ~create:Execute_mul_clear_machine.create
     ~waves_config:(Waves_config.to_home_subdirectory_when false)
     (fun ~inputs ~outputs sim ->
-      inputs.clear := vdd;
-      inputs.pipeline_clear := gnd;
-      inputs.next_ready := vdd;
-      inputs.valid := gnd;
-      inputs.instruction := zero 32;
-      inputs.lhs := zero 32;
-      inputs.rhs := zero 32;
-      Cyclesim.cycle ~n:2 sim;
-      inputs.clear := gnd;
-      (* Abort a multiply with pipeline_clear on its start cycle. *)
-      inputs.pipeline_clear := vdd;
-      inputs.valid := vdd;
-      inputs.instruction := of_unsigned_int ~width:32 (mul 3 1 2);
-      inputs.lhs := of_unsigned_int ~width:32 100;
-      inputs.rhs := of_unsigned_int ~width:32 200;
-      Cyclesim.cycle sim;
-      expect_true
-        ~name:"discarded multiply not valid"
-        (not (Bits.to_bool !(outputs.out_valid)));
-      (* Immediately issue the next multiply request. *)
-      inputs.pipeline_clear := gnd;
-      inputs.valid := vdd;
-      inputs.instruction := of_unsigned_int ~width:32 (mul 3 1 2);
-      inputs.lhs := of_unsigned_int ~width:32 12;
-      inputs.rhs := of_unsigned_int ~width:32 1;
-      Cyclesim.cycle sim;
-      inputs.valid := gnd;
-      let rec wait n =
-        if Bits.to_bool !(outputs.out_valid)
-        then ()
-        else if n = 0
-        then raise_s [%message "multiply timed out"]
-        else (
-          Cyclesim.cycle sim;
-          wait (n - 1))
-      in
-      wait 20;
-      expect_int ~name:"multiply result" (int outputs.new_rd) 12);
+       inputs.clear := vdd;
+       inputs.pipeline_clear := gnd;
+       inputs.next_ready := vdd;
+       inputs.valid := gnd;
+       inputs.instruction := zero 32;
+       inputs.lhs := zero 32;
+       inputs.rhs := zero 32;
+       Cyclesim.cycle ~n:2 sim;
+       inputs.clear := gnd;
+       (* Abort a multiply with pipeline_clear on its start cycle. *)
+       inputs.pipeline_clear := vdd;
+       inputs.valid := vdd;
+       inputs.instruction := of_unsigned_int ~width:32 (mul 3 1 2);
+       inputs.lhs := of_unsigned_int ~width:32 100;
+       inputs.rhs := of_unsigned_int ~width:32 200;
+       Cyclesim.cycle sim;
+       expect_true
+         ~name:"discarded multiply not valid"
+         (not (Bits.to_bool !(outputs.out_valid)));
+       (* Immediately issue the next multiply request. *)
+       inputs.pipeline_clear := gnd;
+       inputs.valid := vdd;
+       inputs.instruction := of_unsigned_int ~width:32 (mul 3 1 2);
+       inputs.lhs := of_unsigned_int ~width:32 12;
+       inputs.rhs := of_unsigned_int ~width:32 1;
+       Cyclesim.cycle sim;
+       inputs.valid := gnd;
+       let rec wait n =
+         if Bits.to_bool !(outputs.out_valid)
+         then ()
+         else if n = 0
+         then raise_s [%message "multiply timed out"]
+         else (
+           Cyclesim.cycle sim;
+           wait (n - 1))
+       in
+       wait 20;
+       expect_int ~name:"multiply result" (int outputs.new_rd) 12);
   [%expect {| |}]
 ;;
 
@@ -996,66 +968,57 @@ let%expect_test "wrapped memory stage CSR recovers from pipeline_clear on valid"
     ~create:Memory_clear_machine.create
     ~waves_config:(Waves_config.to_home_subdirectory_when false)
     (fun ~inputs ~outputs sim ->
-      inputs.clear := vdd;
-      inputs.pipeline_clear := gnd;
-      inputs.next_ready := vdd;
-      inputs.valid := gnd;
-      inputs.instruction := zero 32;
-      inputs.operand := zero 32;
-      inputs.read_ready := gnd;
-      inputs.read_response_valid := gnd;
-      inputs.read_response_data := zero 32;
-      inputs.write_ready := gnd;
-      inputs.write_response_valid := gnd;
-      Cyclesim.cycle ~n:2 sim;
-      inputs.clear := gnd;
-      Cyclesim.cycle ~n:100 sim;
-      let read_time ~pipeline_clear =
-        inputs.valid := vdd;
-        inputs.instruction := of_unsigned_int ~width:32 (csrrs 1 0xC01);
-        inputs.pipeline_clear := if pipeline_clear then vdd else gnd;
-        Cyclesim.cycle sim;
-        inputs.valid := gnd;
-        inputs.instruction := zero 32;
-        inputs.pipeline_clear := gnd;
-        if pipeline_clear
-        then (
-          Cyclesim.cycle ~n:2 sim;
-          expect_true
-            ~name:"cleared CSR read not valid"
-            (not (Bits.to_bool !(outputs.out_valid)));
-          None)
-        else (
-          let rec wait n =
-            if Bits.to_bool !(outputs.out_valid)
-            then Some (int outputs.new_rd)
-            else if n = 0
-            then raise_s [%message "CSR read timed out"]
-            else (
-              Cyclesim.cycle sim;
-              wait (n - 1))
-          in
-          let result = wait 10 in
-          Cyclesim.cycle sim;
-          result)
-      in
-      let time1 =
-        read_time ~pipeline_clear:false
-        |> Option.value_exn ~here:[%here]
-      in
-      expect_true ~name:"time advanced" (time1 > 0);
-      let _ = read_time ~pipeline_clear:true in
-      let time2 =
-        read_time ~pipeline_clear:false
-        |> Option.value_exn ~here:[%here]
-      in
-      if time2 <= time1
-      then
-        raise_s
-          [%message
-            "time counter reset by pipeline clear"
-              (time1 : int)
-              (time2 : int)]);
+       inputs.clear := vdd;
+       inputs.pipeline_clear := gnd;
+       inputs.next_ready := vdd;
+       inputs.valid := gnd;
+       inputs.instruction := zero 32;
+       inputs.operand := zero 32;
+       inputs.read_ready := gnd;
+       inputs.read_response_valid := gnd;
+       inputs.read_response_data := zero 32;
+       inputs.write_ready := gnd;
+       inputs.write_response_valid := gnd;
+       Cyclesim.cycle ~n:2 sim;
+       inputs.clear := gnd;
+       Cyclesim.cycle ~n:100 sim;
+       let read_time ~pipeline_clear =
+         inputs.valid := vdd;
+         inputs.instruction := of_unsigned_int ~width:32 (csrrs 1 0xC01);
+         inputs.pipeline_clear := if pipeline_clear then vdd else gnd;
+         Cyclesim.cycle sim;
+         inputs.valid := gnd;
+         inputs.instruction := zero 32;
+         inputs.pipeline_clear := gnd;
+         if pipeline_clear
+         then (
+           Cyclesim.cycle ~n:2 sim;
+           expect_true
+             ~name:"cleared CSR read not valid"
+             (not (Bits.to_bool !(outputs.out_valid)));
+           None)
+         else (
+           let rec wait n =
+             if Bits.to_bool !(outputs.out_valid)
+             then Some (int outputs.new_rd)
+             else if n = 0
+             then raise_s [%message "CSR read timed out"]
+             else (
+               Cyclesim.cycle sim;
+               wait (n - 1))
+           in
+           let result = wait 10 in
+           Cyclesim.cycle sim;
+           result)
+       in
+       let time1 = read_time ~pipeline_clear:false |> Option.value_exn ~here:[%here] in
+       expect_true ~name:"time advanced" (time1 > 0);
+       let _ = read_time ~pipeline_clear:true in
+       let time2 = read_time ~pipeline_clear:false |> Option.value_exn ~here:[%here] in
+       if time2 <= time1
+       then
+         raise_s
+           [%message "time counter reset by pipeline clear" (time1 : int) (time2 : int)]);
   [%expect {| |}]
 ;;
 
@@ -1065,44 +1028,46 @@ let%expect_test "wrapped memory stage load recovers from pipeline_clear on valid
     ~create:Memory_clear_machine.create
     ~waves_config:(Waves_config.to_home_subdirectory_when false)
     (fun ~inputs ~outputs sim ->
-      inputs.clear := vdd;
-      inputs.pipeline_clear := gnd;
-      inputs.next_ready := vdd;
-      inputs.valid := gnd;
-      inputs.instruction := zero 32;
-      inputs.operand := zero 32;
-      inputs.read_ready := vdd;
-      inputs.read_response_valid := gnd;
-      inputs.read_response_data := zero 32;
-      inputs.write_ready := gnd;
-      inputs.write_response_valid := gnd;
-      Cyclesim.cycle ~n:2 sim;
-      inputs.clear := gnd;
-      (* pipeline_clear on the start cycle of a load. *)
-      inputs.pipeline_clear := vdd;
-      inputs.valid := vdd;
-      inputs.instruction := of_unsigned_int ~width:32 (lw 1 0 4);
-      Cyclesim.cycle sim;
-      expect_true ~name:"discarded load not valid" (not (Bits.to_bool !(outputs.out_valid)));
-      (* Immediately issue a second load request. *)
-      inputs.pipeline_clear := gnd;
-      inputs.valid := vdd;
-      inputs.instruction := of_unsigned_int ~width:32 (lw 1 0 4);
-      inputs.read_ready := gnd;
-      Cyclesim.cycle sim;
-      inputs.valid := gnd;
-      inputs.instruction := zero 32;
-      expect_true ~name:"load request valid" (Bits.to_bool !(outputs.read_valid));
-      expect_int ~name:"load request address" (int outputs.read_address) 1;
-      inputs.read_ready := vdd;
-      Cyclesim.cycle sim;
-      inputs.read_response_valid := vdd;
-      inputs.read_response_data := of_unsigned_int ~width:32 0x12345678;
-      Cyclesim.cycle sim;
-      inputs.read_response_valid := gnd;
-      expect_true ~name:"load result valid" (Bits.to_bool !(outputs.out_valid));
-      expect_true ~name:"load set_rd" (Bits.to_bool !(outputs.set_rd));
-      expect_int ~name:"load value" (int outputs.new_rd) 0x12345678);
+       inputs.clear := vdd;
+       inputs.pipeline_clear := gnd;
+       inputs.next_ready := vdd;
+       inputs.valid := gnd;
+       inputs.instruction := zero 32;
+       inputs.operand := zero 32;
+       inputs.read_ready := vdd;
+       inputs.read_response_valid := gnd;
+       inputs.read_response_data := zero 32;
+       inputs.write_ready := gnd;
+       inputs.write_response_valid := gnd;
+       Cyclesim.cycle ~n:2 sim;
+       inputs.clear := gnd;
+       (* pipeline_clear on the start cycle of a load. *)
+       inputs.pipeline_clear := vdd;
+       inputs.valid := vdd;
+       inputs.instruction := of_unsigned_int ~width:32 (lw 1 0 4);
+       Cyclesim.cycle sim;
+       expect_true
+         ~name:"discarded load not valid"
+         (not (Bits.to_bool !(outputs.out_valid)));
+       (* Immediately issue a second load request. *)
+       inputs.pipeline_clear := gnd;
+       inputs.valid := vdd;
+       inputs.instruction := of_unsigned_int ~width:32 (lw 1 0 4);
+       inputs.read_ready := gnd;
+       Cyclesim.cycle sim;
+       inputs.valid := gnd;
+       inputs.instruction := zero 32;
+       expect_true ~name:"load request valid" (Bits.to_bool !(outputs.read_valid));
+       expect_int ~name:"load request address" (int outputs.read_address) 1;
+       inputs.read_ready := vdd;
+       Cyclesim.cycle sim;
+       inputs.read_response_valid := vdd;
+       inputs.read_response_data := of_unsigned_int ~width:32 0x12345678;
+       Cyclesim.cycle sim;
+       inputs.read_response_valid := gnd;
+       expect_true ~name:"load result valid" (Bits.to_bool !(outputs.out_valid));
+       expect_true ~name:"load set_rd" (Bits.to_bool !(outputs.set_rd));
+       expect_int ~name:"load value" (int outputs.new_rd) 0x12345678);
   [%expect {| |}]
 ;;
 
@@ -1112,43 +1077,45 @@ let%expect_test "wrapped memory stage store recovers from pipeline_clear on vali
     ~create:Memory_clear_machine.create
     ~waves_config:(Waves_config.to_home_subdirectory_when false)
     (fun ~inputs ~outputs sim ->
-      inputs.clear := vdd;
-      inputs.pipeline_clear := gnd;
-      inputs.next_ready := vdd;
-      inputs.valid := gnd;
-      inputs.instruction := zero 32;
-      inputs.operand := zero 32;
-      inputs.read_ready := gnd;
-      inputs.read_response_valid := gnd;
-      inputs.read_response_data := zero 32;
-      inputs.write_ready := vdd;
-      inputs.write_response_valid := gnd;
-      Cyclesim.cycle ~n:2 sim;
-      inputs.clear := gnd;
-      (* pipeline_clear on the start cycle of a store. *)
-      inputs.pipeline_clear := vdd;
-      inputs.valid := vdd;
-      inputs.instruction := of_unsigned_int ~width:32 (sw 0 2 8);
-      inputs.operand := of_unsigned_int ~width:32 0xDEADBEEF;
-      Cyclesim.cycle sim;
-      expect_true ~name:"discarded store not valid" (not (Bits.to_bool !(outputs.out_valid)));
-      (* Immediately issue a second store request. *)
-      inputs.pipeline_clear := gnd;
-      inputs.valid := vdd;
-      inputs.instruction := of_unsigned_int ~width:32 (sw 0 2 8);
-      inputs.operand := of_unsigned_int ~width:32 0xCAFEBABE;
-      Cyclesim.cycle sim;
-      inputs.valid := gnd;
-      inputs.instruction := zero 32;
-      expect_true ~name:"store request valid" (Bits.to_bool !(outputs.write_valid));
-      expect_int ~name:"store address" (int outputs.write_address) 2;
-      expect_int ~name:"store data" (int outputs.write_data) 0xCAFEBABE;
-      expect_int ~name:"store wstrb" (int outputs.wstrb) 0xF;
-      Cyclesim.cycle sim;
-      inputs.write_response_valid := vdd;
-      Cyclesim.cycle sim;
-      inputs.write_response_valid := gnd;
-      expect_true ~name:"store result valid" (Bits.to_bool !(outputs.out_valid)));
+       inputs.clear := vdd;
+       inputs.pipeline_clear := gnd;
+       inputs.next_ready := vdd;
+       inputs.valid := gnd;
+       inputs.instruction := zero 32;
+       inputs.operand := zero 32;
+       inputs.read_ready := gnd;
+       inputs.read_response_valid := gnd;
+       inputs.read_response_data := zero 32;
+       inputs.write_ready := vdd;
+       inputs.write_response_valid := gnd;
+       Cyclesim.cycle ~n:2 sim;
+       inputs.clear := gnd;
+       (* pipeline_clear on the start cycle of a store. *)
+       inputs.pipeline_clear := vdd;
+       inputs.valid := vdd;
+       inputs.instruction := of_unsigned_int ~width:32 (sw 0 2 8);
+       inputs.operand := of_unsigned_int ~width:32 0xDEADBEEF;
+       Cyclesim.cycle sim;
+       expect_true
+         ~name:"discarded store not valid"
+         (not (Bits.to_bool !(outputs.out_valid)));
+       (* Immediately issue a second store request. *)
+       inputs.pipeline_clear := gnd;
+       inputs.valid := vdd;
+       inputs.instruction := of_unsigned_int ~width:32 (sw 0 2 8);
+       inputs.operand := of_unsigned_int ~width:32 0xCAFEBABE;
+       Cyclesim.cycle sim;
+       inputs.valid := gnd;
+       inputs.instruction := zero 32;
+       expect_true ~name:"store request valid" (Bits.to_bool !(outputs.write_valid));
+       expect_int ~name:"store address" (int outputs.write_address) 2;
+       expect_int ~name:"store data" (int outputs.write_data) 0xCAFEBABE;
+       expect_int ~name:"store wstrb" (int outputs.wstrb) 0xF;
+       Cyclesim.cycle sim;
+       inputs.write_response_valid := vdd;
+       Cyclesim.cycle sim;
+       inputs.write_response_valid := gnd;
+       expect_true ~name:"store result valid" (Bits.to_bool !(outputs.out_valid)));
   [%expect {| |}]
 ;;
 
@@ -1158,32 +1125,32 @@ let%expect_test "write back wrapped recovers from pipeline_clear on valid" =
     ~create:Write_back_clear_machine.create
     ~waves_config:(Waves_config.to_home_subdirectory_when false)
     (fun ~inputs ~outputs sim ->
-      inputs.clear := vdd;
-      inputs.pipeline_clear := gnd;
-      inputs.next_ready := vdd;
-      inputs.valid := gnd;
-      inputs.instruction := zero 32;
-      inputs.new_rd := zero 32;
-      Cyclesim.cycle ~n:2 sim;
-      inputs.clear := gnd;
-      (* pipeline_clear on the start cycle of a valid write back. *)
-      inputs.pipeline_clear := vdd;
-      inputs.valid := vdd;
-      inputs.instruction := of_unsigned_int ~width:32 (addi 1 0 0);
-      inputs.new_rd := of_unsigned_int ~width:32 7;
-      Cyclesim.cycle sim;
-      expect_true
-        ~name:"discarded write back not valid"
-        (not (Bits.to_bool !(outputs.out_valid)));
-      (* Immediately issue a second request. *)
-      inputs.pipeline_clear := gnd;
-      inputs.valid := vdd;
-      inputs.instruction := of_unsigned_int ~width:32 (addi 1 0 0);
-      inputs.new_rd := of_unsigned_int ~width:32 42;
-      Cyclesim.cycle sim;
-      inputs.valid := gnd;
-      expect_true ~name:"second write back valid" (Bits.to_bool !(outputs.out_valid));
-      expect_int ~name:"write back x1" (int outputs.x1) 42);
+       inputs.clear := vdd;
+       inputs.pipeline_clear := gnd;
+       inputs.next_ready := vdd;
+       inputs.valid := gnd;
+       inputs.instruction := zero 32;
+       inputs.new_rd := zero 32;
+       Cyclesim.cycle ~n:2 sim;
+       inputs.clear := gnd;
+       (* pipeline_clear on the start cycle of a valid write back. *)
+       inputs.pipeline_clear := vdd;
+       inputs.valid := vdd;
+       inputs.instruction := of_unsigned_int ~width:32 (addi 1 0 0);
+       inputs.new_rd := of_unsigned_int ~width:32 7;
+       Cyclesim.cycle sim;
+       expect_true
+         ~name:"discarded write back not valid"
+         (not (Bits.to_bool !(outputs.out_valid)));
+       (* Immediately issue a second request. *)
+       inputs.pipeline_clear := gnd;
+       inputs.valid := vdd;
+       inputs.instruction := of_unsigned_int ~width:32 (addi 1 0 0);
+       inputs.new_rd := of_unsigned_int ~width:32 42;
+       Cyclesim.cycle sim;
+       inputs.valid := gnd;
+       expect_true ~name:"second write back valid" (Bits.to_bool !(outputs.out_valid));
+       expect_int ~name:"write back x1" (int outputs.x1) 42);
   [%expect {| |}]
 ;;
 
@@ -1193,44 +1160,72 @@ let%expect_test "fetch recovers from pipeline_clear on valid response" =
     ~create:Fetch_clear_machine.create
     ~waves_config:(Waves_config.to_home_subdirectory_when false)
     (fun ~inputs ~outputs sim ->
+       inputs.clear := vdd;
+       inputs.pipeline_clear := vdd;
+       inputs.committed_pc := of_unsigned_int ~width:32 8;
+       inputs.rd := gnd;
+       inputs.request_ready := gnd;
+       inputs.response_valid := gnd;
+       inputs.response_data := zero 32;
+       Cyclesim.cycle ~n:3 sim;
+       inputs.clear := gnd;
+       inputs.pipeline_clear := gnd;
+       (* Settle and expect a fetch from committed PC 8 (word address 2). *)
+       Cyclesim.cycle sim;
+       expect_true ~name:"initial fetch valid" (Bits.to_bool !(outputs.request_valid));
+       expect_int ~name:"initial fetch address" (int outputs.request_address) 2;
+       inputs.request_ready := vdd;
+       Cyclesim.cycle sim;
+       inputs.request_ready := gnd;
+       (* pipeline_clear on the same cycle as a valid fetch response. *)
+       inputs.response_valid := vdd;
+       inputs.response_data := of_unsigned_int ~width:32 0x11111111;
+       inputs.pipeline_clear := vdd;
+       Cyclesim.cycle sim;
+       inputs.response_valid := gnd;
+       inputs.pipeline_clear := gnd;
+       expect_true ~name:"stale response discarded" (Bits.to_bool !(outputs.empty));
+       (* Fetch must restart from committed PC 8. *)
+       Cyclesim.cycle sim;
+       expect_true ~name:"restart fetch valid" (Bits.to_bool !(outputs.request_valid));
+       expect_int ~name:"restart fetch address" (int outputs.request_address) 2;
+       inputs.request_ready := vdd;
+       Cyclesim.cycle sim;
+       inputs.request_ready := gnd;
+       inputs.response_valid := vdd;
+       inputs.response_data := of_unsigned_int ~width:32 0xDEADBEEF;
+       Cyclesim.cycle sim;
+       inputs.response_valid := gnd;
+       expect_true ~name:"new response valid" (not (Bits.to_bool !(outputs.empty)));
+       expect_int ~name:"fetched pc" (int outputs.pc) 8;
+       expect_int ~name:"fetched instruction" (int outputs.instruction) 0xDEADBEEF);
+  [%expect {| |}]
+;;
+
+(* P (write x1) commits and leaves WriteBack while L stalls in Memory and X is
+   still held in Decode with the old x1 value. P's forwarded result must be
+   retained until X reaches Execute; otherwise x4 becomes 1 instead of 6. *)
+let%expect_test "load stall retains forwarded result for held decode" =
+  Harness.run
+    ~trace:`All_named
+    ~create:Test_machine.create
+    ~waves_config:(Waves_config.to_home_subdirectory_when false)
+    (fun ~inputs ~outputs:_ sim ->
+      write_program
+        sim
+        [ addi 1 0 5
+        ; lw 2 0 0
+        ; addi 3 0 0
+        ; addi 4 1 1
+        ; sentinel
+        ];
       inputs.clear := vdd;
-      inputs.pipeline_clear := vdd;
-      inputs.committed_pc := of_unsigned_int ~width:32 8;
-      inputs.rd := gnd;
-      inputs.request_ready := gnd;
-      inputs.response_valid := gnd;
-      inputs.response_data := zero 32;
-      Cyclesim.cycle ~n:3 sim;
+      Cyclesim.cycle ~n:10 sim;
       inputs.clear := gnd;
-      inputs.pipeline_clear := gnd;
-      (* Settle and expect a fetch from committed PC 8 (word address 2). *)
-      Cyclesim.cycle sim;
-      expect_true ~name:"initial fetch valid" (Bits.to_bool !(outputs.request_valid));
-      expect_int ~name:"initial fetch address" (int outputs.request_address) 2;
-      inputs.request_ready := vdd;
-      Cyclesim.cycle sim;
-      inputs.request_ready := gnd;
-      (* pipeline_clear on the same cycle as a valid fetch response. *)
-      inputs.response_valid := vdd;
-      inputs.response_data := of_unsigned_int ~width:32 0x11111111;
-      inputs.pipeline_clear := vdd;
-      Cyclesim.cycle sim;
-      inputs.response_valid := gnd;
-      inputs.pipeline_clear := gnd;
-      expect_true ~name:"stale response discarded" (Bits.to_bool !(outputs.empty));
-      (* Fetch must restart from committed PC 8. *)
-      Cyclesim.cycle sim;
-      expect_true ~name:"restart fetch valid" (Bits.to_bool !(outputs.request_valid));
-      expect_int ~name:"restart fetch address" (int outputs.request_address) 2;
-      inputs.request_ready := vdd;
-      Cyclesim.cycle sim;
-      inputs.request_ready := gnd;
-      inputs.response_valid := vdd;
-      inputs.response_data := of_unsigned_int ~width:32 0xDEADBEEF;
-      Cyclesim.cycle sim;
-      inputs.response_valid := gnd;
-      expect_true ~name:"new response valid" (not (Bits.to_bool !(outputs.empty)));
-      expect_int ~name:"fetched pc" (int outputs.pc) 8;
-      expect_int ~name:"fetched instruction" (int outputs.instruction) 0xDEADBEEF);
+      run_until_pc sim ~pc:16;
+      let outputs : _ Test_machine.O.t = Cyclesim.outputs sim in
+      check_pc ~registers:outputs.registers ~expected:16;
+      check_register ~registers:outputs.registers ~index:1 ~expected:5;
+      check_register ~registers:outputs.registers ~index:4 ~expected:6);
   [%expect {| |}]
 ;;
