@@ -16,9 +16,6 @@ module Test_machine = struct
       ; tracked1_valid : 'a
       ; tracked1_register : 'a [@bits 32]
       ; tracked1_index : 'a [@bits 5]
-      ; tracked2_valid : 'a
-      ; tracked2_register : 'a [@bits 32]
-      ; tracked2_index : 'a [@bits 5]
       ; in_arg1_valid : 'a
       ; in_arg1_register : 'a [@bits 32]
       ; in_arg1_index : 'a [@bits 5]
@@ -52,9 +49,6 @@ module Test_machine = struct
          ; tracked1_valid
          ; tracked1_register
          ; tracked1_index
-         ; tracked2_valid
-         ; tracked2_register
-         ; tracked2_index
          ; in_arg1_valid
          ; in_arg1_register
          ; in_arg1_index
@@ -83,14 +77,6 @@ module Test_machine = struct
             ; advance = tracked1_valid
             }
         }
-      ; { valid = tracked2_valid
-        ; value =
-            { register = tracked2_register
-            ; index = tracked2_index
-            ; set_rd = tracked2_valid
-            ; advance = tracked2_valid
-            }
-        }
       ]
     in
     let source_args : Signal.t Forward_tracker.Source_arg.With_valid.t list =
@@ -102,7 +88,9 @@ module Test_machine = struct
         }
       ]
     in
-    let new_outstanding_forward : Signal.t Forward_tracker.Outstanding_forward.With_valid.t =
+    let new_outstanding_forward
+      : Signal.t Forward_tracker.Outstanding_forward.With_valid.t
+      =
       { valid = new_outstanding_valid; value = { index = new_outstanding_index } }
     in
     let input : Signal.t Forward_tracker.I.t =
@@ -153,7 +141,6 @@ let set_inputs ~(tracked : tracked list) ~(source_args : source_arg list) sim =
       match i with
       | 0 -> inputs.tracked0_valid, inputs.tracked0_register, inputs.tracked0_index
       | 1 -> inputs.tracked1_valid, inputs.tracked1_register, inputs.tracked1_index
-      | 2 -> inputs.tracked2_valid, inputs.tracked2_register, inputs.tracked2_index
       | _ -> assert false
     in
     valid_signal := of_bool valid;
@@ -216,12 +203,11 @@ let expect_bool ~name actual expected =
 
 let%expect_test "forwarding tracker selects newest matching valid result" =
   Harness.run ~create:Test_machine.create (fun ~inputs:_ ~outputs:_ sim ->
-    (* Newest valid entry wins for matching index. *)
+    (* Newest valid entry wins, and an older entry still matches separately. *)
     check
       ~tracked:
-        [ { valid = true; register = 0x55; index = 5 }
-        ; { valid = true; register = 0x44; index = 5 }
-        ; { valid = true; register = 0x66; index = 6 }
+        [ { valid = true; register = 0x66; index = 6 }
+        ; { valid = true; register = 0x55; index = 5 }
         ]
       ~source_args:
         [ { valid = true; register = 0x05; index = 5 }
@@ -234,20 +220,18 @@ let%expect_test "forwarding tracker selects newest matching valid result" =
       ~tracked:
         [ { valid = false; register = 0x55; index = 5 }
         ; { valid = true; register = 0x44; index = 5 }
-        ; { valid = true; register = 0x66; index = 6 }
         ]
       ~source_args:
         [ { valid = true; register = 0x05; index = 5 }
         ; { valid = true; register = 0x06; index = 6 }
         ]
-      ~expected:[ { register = 0x44; index = 5 }; { register = 0x66; index = 6 } ]
+      ~expected:[ { register = 0x44; index = 5 }; { register = 0x06; index = 6 } ]
       sim;
     (* No match leaves the source argument unchanged. *)
     check
       ~tracked:
         [ { valid = true; register = 0x55; index = 5 }
         ; { valid = false; register = 0x77; index = 7 }
-        ; { valid = true; register = 0x00; index = 0 }
         ]
       ~source_args:
         [ { valid = true; register = 0x77; index = 7 }
@@ -260,7 +244,6 @@ let%expect_test "forwarding tracker selects newest matching valid result" =
       ~tracked:
         [ { valid = true; register = 0x99; index = 3 }
         ; { valid = false; register = 0; index = 0 }
-        ; { valid = false; register = 0; index = 0 }
         ]
       ~source_args:
         [ { valid = true; register = 0x01; index = 3 }
@@ -272,7 +255,6 @@ let%expect_test "forwarding tracker selects newest matching valid result" =
     check
       ~tracked:
         [ { valid = true; register = 0x99; index = 3 }
-        ; { valid = false; register = 0; index = 0 }
         ; { valid = false; register = 0; index = 0 }
         ]
       ~source_args:
@@ -287,7 +269,6 @@ let%expect_test "forwarding tracker selects newest matching valid result" =
       ~tracked:
         [ { valid = true; register = 0xAA; index = 5 }
         ; { valid = false; register = 0; index = 0 }
-        ; { valid = false; register = 0; index = 0 }
         ]
       ~source_args:
         [ { valid = true; register = 0x01; index = 5 }
@@ -298,7 +279,6 @@ let%expect_test "forwarding tracker selects newest matching valid result" =
     set_inputs
       ~tracked:
         [ { valid = false; register = 0xBB; index = 5 }
-        ; { valid = false; register = 0; index = 0 }
         ; { valid = false; register = 0; index = 0 }
         ]
       ~source_args:

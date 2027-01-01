@@ -10,12 +10,9 @@ module Make
     (Decoded_instruction : Decoded_instruction_intf.M(Registers).S)
     (Transaction : Transaction_intf.S) =
 struct
-  module Execute =
-    Execute_with_pushback.Make (Hart_config) (Registers) (Decoded_instruction)
-      (Transaction)
-
-  module Memory_op =
-    Memory_op_with_pushback.Make (Hart_config) (Memory) (Registers) (Decoded_instruction)
+  module Execute_or_memory =
+    Execute_or_memory_with_pushback.Make (Hart_config) (Memory) (Registers)
+      (Decoded_instruction)
       (Transaction)
 
   module Write_back =
@@ -152,11 +149,10 @@ struct
         }
     in
     (* Forwarding (Combine forwards into decoded instruction, stall dependent instructions until their forward) *)
-    let%hw mem_ready = wire 1 in
-    let execute_forward =
+    let%hw wb_ready = wire 1 in
+    let execute_or_memory_forward =
       Forward_tracker.Active_forward.With_valid.Of_signal.wires ()
     in
-    let memory_forward = Forward_tracker.Active_forward.With_valid.Of_signal.wires () in
     let write_back_forward =
       Forward_tracker.Active_forward.With_valid.Of_signal.wires ()
     in
@@ -166,62 +162,23 @@ struct
         scope
         { Forward_rewrite.I.clock = i.clock
         ; pipeline_clear
-        ; active_forwards = [ execute_forward; memory_forward; write_back_forward ]
+        ; active_forwards = [ execute_or_memory_forward; write_back_forward ]
         ; next_ready = forward_rewrite_next_ready
         ; instruction = decode.output.instruction
         }
     in
-    (* Execute (ALU, core logic *)
-    let execute =
-      Execute.hierarchical
+    (* Execute or memory *)
+    let%hw side_effect_allowed = wire 1 in
+    let execute_or_memory =
+      Execute_or_memory.hierarchical
         scope
-        { Execute.I.clock = i.clock
-        ; pipeline_clear
-        ; next_ready = mem_ready
-        ; input =
-            { Execute.Implementation.I.clock = i.clock
-            ; pipeline_clear
-            ; instruction = forward_rewrite.instruction
-            }
-        }
-    in
-    forward_rewrite_next_ready <-- execute.ready;
-    execute_ready <-- forward_rewrite.ready;
-    Forward_tracker.Active_forward.With_valid.Of_signal.assign
-      execute_forward
-      { valid = Execute.output_valid execute.output
-      ; value =
-          { register = execute.output.transaction.new_rd
-          ; index = execute.output.instruction.value.rd
-          ; set_rd = execute.output.transaction.set_rd
-          ; advance = Execute.output_valid execute.output &: mem_ready
-          }
-      };
-    (* Memory *)
-    let%hw wb_ready = wire 1 in
-    let%hw side_effect_allowed =
-      reg
-        ~clear_to:vdd
-        ~initialize_to:Bits.vdd
-        ~enable:(Execute.output_valid execute.output &: mem_ready)
-        (Clocking.to_spec stage_clock)
-        ~:(execute.output.transaction.branch)
-    in
-    let memory_op =
-      Memory_op.hierarchical
-        scope
-        { Memory_op.I.clock = i.clock
+        { Execute_or_memory.I.clock = i.clock
         ; pipeline_clear
         ; next_ready = wb_ready
         ; input =
-            { Memory_op.Implementation.I.clock = i.clock
+            { Execute_or_memory.Implementation.I.clock = i.clock
             ; pipeline_clear
-            ; instruction =
-                { With_valid.valid = Execute.output_valid execute.output
-                ; value = execute.output.instruction.value
-                }
-            ; transaction = execute.output.transaction
-            ; error = execute.output.error
+            ; instruction = forward_rewrite.instruction
             ; side_effect_allowed
             ; instret = i.instret
             ; read_bus = i.read_data
@@ -231,19 +188,28 @@ struct
             }
         }
     in
-    let memory_output_valid = Memory_op.output_valid memory_op.output in
+    forward_rewrite_next_ready <-- execute_or_memory.ready;
+    execute_ready <-- forward_rewrite.ready;
+    let execute_or_memory_output_valid =
+      Execute_or_memory.output_valid execute_or_memory.output
+    in
     Forward_tracker.Active_forward.With_valid.Of_signal.assign
-      memory_forward
-      { valid = memory_output_valid
+      execute_or_memory_forward
+      { valid = execute_or_memory_output_valid
       ; value =
-          { register = memory_op.output.transaction.new_rd
-          ; index = memory_op.output.instruction.value.rd
-          ; set_rd = memory_op.output.transaction.set_rd
-          ; advance = memory_output_valid &: wb_ready
+          { register = execute_or_memory.output.transaction.new_rd
+          ; index = execute_or_memory.output.instruction.value.rd
+          ; set_rd = execute_or_memory.output.transaction.set_rd
+          ; advance = execute_or_memory_output_valid &: wb_ready
           }
       };
-    mem_ready <-- memory_op.ready;
-    let%hw memory_valid = memory_output_valid in
+    side_effect_allowed
+    <-- reg
+          ~clear_to:vdd
+          ~initialize_to:Bits.vdd
+          ~enable:(execute_or_memory_output_valid &: wb_ready)
+          (Clocking.to_spec stage_clock)
+          ~:(execute_or_memory.output.transaction.branch);
     (* Write back *)
     let write_back =
       Write_back.hierarchical
@@ -256,11 +222,11 @@ struct
             ; pipeline_clear
             ; registers = i.registers
             ; instruction =
-                { With_valid.valid = memory_valid
-                ; value = memory_op.output.instruction.value
+                { With_valid.valid = execute_or_memory_output_valid
+                ; value = execute_or_memory.output.instruction.value
                 }
-            ; transaction = memory_op.output.transaction
-            ; error = memory_op.output.error
+            ; transaction = execute_or_memory.output.transaction
+            ; error = execute_or_memory.output.error
             ; ecall_transaction = i.ecall_transaction
             }
         }
@@ -288,7 +254,7 @@ struct
       Statistics.hierarchical
         scope
         { Statistics.I.clock = i.clock
-        ; retire = memory_valid &: write_back.ready &: ~:pipeline_clear
+        ; retire = execute_or_memory_output_valid &: write_back.ready &: ~:pipeline_clear
         ; pipeline_clear = branch
         ; decode_stall = gnd
         }
@@ -298,8 +264,8 @@ struct
     ; is_ecall = write_back.raw_output.is_ecall
     ; fault = write_back.output.fault
     ; read_instruction = fetch.read_bus
-    ; read_data = memory_op.raw_output.read_bus
-    ; write_data = memory_op.raw_output.write_bus
+    ; read_data = execute_or_memory.raw_output.read_bus
+    ; write_data = execute_or_memory.raw_output.write_bus
     ; retires = statistics.retires
     ; clocks = statistics.clocks
     ; pipeline_clears = statistics.pipeline_clears

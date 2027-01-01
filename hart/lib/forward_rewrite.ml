@@ -1,6 +1,7 @@
 (** The forward rewrite stage: resolves source operands with [Forward_tracker]
     and registers the rewritten instruction on the way to Execute. *)
 open! Core
+
 open Hardcaml
 open Signal
 
@@ -15,8 +16,7 @@ struct
     type 'a t =
       { clock : 'a Clocking.t
       ; pipeline_clear : 'a
-      ; active_forwards :
-          'a Forward_tracker.Active_forward.With_valid.t list [@length 3]
+      ; active_forwards : 'a Forward_tracker.Active_forward.With_valid.t list [@length 2]
       ; next_ready : 'a
       ; instruction : 'a Decoded_instruction.With_valid.t
       }
@@ -72,9 +72,7 @@ struct
       }
     in
     let issue_ready = ~:issue_valid |: i.next_ready in
-    let issue_accept =
-      i.instruction.valid &: source_args_are_current &: issue_ready
-    in
+    let issue_accept = i.instruction.valid &: source_args_are_current &: issue_ready in
     let issue_valid_next =
       mux2 issue_accept vdd (mux2 (issue_valid &: i.next_ready) gnd issue_valid)
     in

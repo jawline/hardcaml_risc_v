@@ -3,16 +3,17 @@
     Fetch is free running: it maintains its own fetch PC (predicting PC+4) and
     fills a small instruction FIFO independently of instruction retirement.
     Instructions then flow through one register stage per pipeline module:
-    Decode -> Forward rewrite -> Execute -> Memory -> Write back, so multiple
+    Decode -> Forward rewrite -> Execute or Memory -> Write back, so multiple
     instructions can be in flight.
 
     Forward rewrite resolves operand dependencies using forwarding and stalls
     Decode while a matching producer is still pending.
     Control flow is resolved at write back: a committed branch to a PC other
     than PC + 4 clears the pipeline and redirects fetch. Store/CSR side effects
-    in MEM are gated by a pipeline-level [side_effect_allowed] signal that is
-    blocked while a branch is in flight. Ecall handling happens at write back:
-    the external ecall transaction is selected at commit. *)
+    in the Execute-or-Memory stage are gated by a pipeline-level
+    [side_effect_allowed] signal that is blocked while a branch is in flight.
+    Ecall handling happens at write back: the external ecall transaction is
+    selected at commit. *)
 open! Core
 
 open Hardcaml

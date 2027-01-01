@@ -5,6 +5,7 @@
     [ready] applies Decode backpressure while source operands are not yet
     current or the stage cannot advance. *)
 open! Core
+
 open Hardcaml
 
 module Make
@@ -17,8 +18,7 @@ module Make
     type 'a t =
       { clock : 'a Clocking.t
       ; pipeline_clear : 'a
-      ; active_forwards :
-          'a Forward_tracker.Active_forward.With_valid.t list [@length 3]
+      ; active_forwards : 'a Forward_tracker.Active_forward.With_valid.t list [@length 2]
       ; next_ready : 'a
       ; instruction : 'a Decoded_instruction.With_valid.t
       }

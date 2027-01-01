@@ -318,10 +318,10 @@ let%expect_test "execute pipeline statistics" =
     ~expected_stalls:0;
   [%expect
     {|
-    fully predictable: clocks=11 retires=5 retires_per_clock=0.455 pipeline_clears=0 decode_stalls=0 pc=20
-    dependency stall: clocks=13 retires=4 retires_per_clock=0.308 pipeline_clears=0 decode_stalls=0 pc=16
-    branch: clocks=19 retires=5 retires_per_clock=0.263 pipeline_clears=1 decode_stalls=0 pc=24
-    loop with dependency: clocks=41 retires=15 retires_per_clock=0.366 pipeline_clears=2 decode_stalls=0 pc=28
+    fully predictable: clocks=10 retires=5 retires_per_clock=0.500 pipeline_clears=0 decode_stalls=0 pc=20
+    dependency stall: clocks=12 retires=4 retires_per_clock=0.333 pipeline_clears=0 decode_stalls=0 pc=16
+    branch: clocks=17 retires=5 retires_per_clock=0.294 pipeline_clears=1 decode_stalls=0 pc=24
+    loop with dependency: clocks=38 retires=15 retires_per_clock=0.395 pipeline_clears=2 decode_stalls=0 pc=28
     |}]
 ;;
 
@@ -1211,21 +1211,14 @@ let%expect_test "load stall retains forwarded result for held decode" =
     ~create:Test_machine.create
     ~waves_config:(Waves_config.to_home_subdirectory_when false)
     (fun ~inputs ~outputs:_ sim ->
-      write_program
-        sim
-        [ addi 1 0 5
-        ; lw 2 0 0
-        ; addi 3 0 0
-        ; addi 4 1 1
-        ; sentinel
-        ];
-      inputs.clear := vdd;
-      Cyclesim.cycle ~n:10 sim;
-      inputs.clear := gnd;
-      run_until_pc sim ~pc:16;
-      let outputs : _ Test_machine.O.t = Cyclesim.outputs sim in
-      check_pc ~registers:outputs.registers ~expected:16;
-      check_register ~registers:outputs.registers ~index:1 ~expected:5;
-      check_register ~registers:outputs.registers ~index:4 ~expected:6);
+       write_program sim [ addi 1 0 5; lw 2 0 0; addi 3 0 0; addi 4 1 1; sentinel ];
+       inputs.clear := vdd;
+       Cyclesim.cycle ~n:10 sim;
+       inputs.clear := gnd;
+       run_until_pc sim ~pc:16;
+       let outputs : _ Test_machine.O.t = Cyclesim.outputs sim in
+       check_pc ~registers:outputs.registers ~expected:16;
+       check_register ~registers:outputs.registers ~index:1 ~expected:5;
+       check_register ~registers:outputs.registers ~index:4 ~expected:6);
   [%expect {| |}]
 ;;

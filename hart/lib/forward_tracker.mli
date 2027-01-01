@@ -35,7 +35,7 @@ module Make (Hart_config : Hart_config_intf.S) : sig
     type 'a t =
       { clock : 'a Clocking.t
       ; pipeline_clear : 'a
-      ; active_forwards : 'a Active_forward.With_valid.t list [@length 3]
+      ; active_forwards : 'a Active_forward.With_valid.t list [@length 2]
       ; new_outstanding_forward : 'a Outstanding_forward.With_valid.t
       ; issue_advance : 'a
       ; source_args : 'a Source_arg.With_valid.t list [@length 2]

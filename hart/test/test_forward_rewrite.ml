@@ -3,7 +3,6 @@ open Hardcaml
 open Hardcaml_test_harness
 open Hardcaml_risc_v_hart
 open! Bits
-
 module Registers = Registers.Make (Example_hart)
 module Decoded_instruction = Decoded_instruction.Make (Example_hart) (Registers)
 
@@ -58,15 +57,10 @@ module Test_machine = struct
     let decoded =
       Raw_decode.hierarchical
         scope
-        { Raw_decode.I.clock = clocking
-        ; pipeline_clear
-        ; valid
-        ; registers
-        ; instruction
-        }
+        { Raw_decode.I.clock = clocking; pipeline_clear; valid; registers; instruction }
     in
-    let execute_forward :
-      Signal.t Forward_rewrite.Forward_tracker.Active_forward.With_valid.t
+    let execute_forward
+      : Signal.t Forward_rewrite.Forward_tracker.Active_forward.With_valid.t
       =
       { valid = forward_valid
       ; value =
@@ -77,8 +71,8 @@ module Test_machine = struct
           }
       }
     in
-    let inactive_forward :
-      Signal.t Forward_rewrite.Forward_tracker.Active_forward.With_valid.t
+    let inactive_forward
+      : Signal.t Forward_rewrite.Forward_tracker.Active_forward.With_valid.t
       =
       { valid = Signal.gnd
       ; value =
@@ -94,7 +88,7 @@ module Test_machine = struct
         scope
         { Forward_rewrite.I.clock = clocking
         ; pipeline_clear
-        ; active_forwards = [ execute_forward; inactive_forward; inactive_forward ]
+        ; active_forwards = [ execute_forward; inactive_forward ]
         ; next_ready
         ; instruction = decoded.instruction
         }
@@ -119,7 +113,6 @@ let i_type ~op ~rd ~funct3 ~rs1 ~imm =
 ;;
 
 let addi rd rs1 imm = i_type ~op:0x13 ~rd ~funct3:0 ~rs1 ~imm
-
 let int signal = Bits.to_int_trunc !signal
 let bool signal = Bits.to_bool !signal
 
